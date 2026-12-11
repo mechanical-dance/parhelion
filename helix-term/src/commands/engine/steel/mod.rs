@@ -218,7 +218,11 @@ fn setup() -> Engine {
         }
     });
 
-    let running_command = Arc::new(AtomicBool::new(true));
+    // How many callers want the engine right now. A count, not a flag: with a
+    // flag, the first of two overlapping callers to finish cleared it while the
+    // second still waited for the lock, so this thread took the lock, parked in
+    // its safepoint waiting for a wake-up that never came, and the editor froze.
+    let running_command = Arc::new(AtomicUsize::new(0));
     let running_command_clone = running_command.clone();
 
     // Put the engine in a place where we can make substantive progress.
@@ -227,16 +231,16 @@ fn setup() -> Engine {
 
         while is_current_generation(current_generation) {
             // If this is running, don't acquire the lock. Park until we're back.
-            if running_command.load(std::sync::atomic::Ordering::Relaxed) {
+            if running_command.load(Ordering::SeqCst) > 0 {
                 std::thread::park();
                 continue;
             }
 
             GLOBAL_ENGINE.lock().unwrap().enter_safepoint(|| {
-                // Set the thread to running, and then park it.
-                // Eventually it will be awoken once the engine
-                // exits the engine context
-                while !running_command.load(std::sync::atomic::Ordering::Relaxed) {
+                // Hold the lock, parked, until someone wants the engine.
+                // Checked under the lock, so a caller that arrived while this
+                // thread was taking it is seen here and the lock is released.
+                while running_command.load(Ordering::SeqCst) == 0 {
                     std::thread::park();
                 }
             });
@@ -285,21 +289,18 @@ pub fn enter_engine<F, R>(f: F) -> R
 where
     F: FnOnce(&mut Engine) -> R,
 {
+    // Set up the engine (and the safepoint thread) first, so the handler exists
+    // and this call is counted before that thread can take the lock.
+    Lazy::force(&GLOBAL_ENGINE);
+
     // Unpark the other thread, get it ready
-    let handler = SAFEPOINT_HANDLER.lock().unwrap().clone();
-    if let Some(x) = &handler {
-        x.running_command
-            .store(true, std::sync::atomic::Ordering::Relaxed);
-        x.handle.thread().unpark();
-    };
+    let _running = SAFEPOINT_HANDLER
+        .lock()
+        .unwrap()
+        .clone()
+        .map(RunningCommand::start);
 
     let res = f(&mut acquire_engine_lock());
-
-    if let Some(x) = handler {
-        x.running_command
-            .store(false, std::sync::atomic::Ordering::Relaxed);
-        x.handle.thread().unpark();
-    };
 
     res
 }
@@ -308,14 +309,12 @@ pub fn try_enter_engine<F, R>(f: F) -> Option<R>
 where
     F: FnOnce(&mut Engine) -> R,
 {
+    Lazy::force(&GLOBAL_ENGINE);
     let handler = SAFEPOINT_HANDLER.lock().unwrap().clone().unwrap();
 
     // If we're currently running a command, we need to try lock against
     // the lock since we don't want to lock up the engine explicitly.
-    if handler
-        .running_command
-        .load(std::sync::atomic::Ordering::Relaxed)
-    {
+    if handler.running_command.load(Ordering::SeqCst) > 0 {
         let res = match GLOBAL_ENGINE.try_lock() {
             Ok(mut v) => Some((f)(&mut v)),
             Err(_) => None,
@@ -323,22 +322,35 @@ where
 
         res
     } else {
-        handler
-            .running_command
-            .store(true, std::sync::atomic::Ordering::Relaxed);
-        handler.handle.thread().unpark();
+        let _running = RunningCommand::start(handler);
 
         let res = match GLOBAL_ENGINE.lock() {
             Ok(mut v) => Some((f)(&mut v)),
             Err(_) => None,
         };
 
-        handler
-            .running_command
-            .store(false, std::sync::atomic::Ordering::Relaxed);
-        handler.handle.thread().unpark();
-
         res
+    }
+}
+
+/// One caller's claim on the engine. While any exist the safepoint thread
+/// leaves the engine lock alone; dropping the last one lets it take the lock
+/// again. Dropped on unwind too, so a panicking command does not leave the
+/// count raised.
+struct RunningCommand(Arc<SafepointHandler>);
+
+impl RunningCommand {
+    fn start(handler: Arc<SafepointHandler>) -> Self {
+        handler.running_command.fetch_add(1, Ordering::SeqCst);
+        handler.handle.thread().unpark();
+        RunningCommand(handler)
+    }
+}
+
+impl Drop for RunningCommand {
+    fn drop(&mut self) {
+        self.0.running_command.fetch_sub(1, Ordering::SeqCst);
+        self.0.handle.thread().unpark();
     }
 }
 
@@ -383,7 +395,7 @@ pub fn generation_call_with_args(
 }
 
 pub struct SafepointHandler {
-    running_command: Arc<AtomicBool>,
+    running_command: Arc<AtomicUsize>,
     handle: std::thread::JoinHandle<()>,
 }
 
