@@ -530,17 +530,18 @@
          (unless (equal? width (focused-width)) (loop (+ steps 1)))]
         [else void]))))
 
-;; Close the tree window if it is visible; otherwise open it.
+;; Like the other panel keys: open the tree and focus it; if it is open but
+;; another window has focus, focus it; if it already has focus, close it.
 (define (file-tree-toggle)
   (define doc-id (maybe-fetch-doc-id FILE-TREE))
   (define tree-view (and doc-id (editor-doc-in-view? doc-id)))
-  (if tree-view
-      (begin
-        (editor-set-focus! tree-view)
-        (let ([width (focused-width)])
-          (when width (set! *file-tree-width* width)))
-        (helix.static.wclose))
-      (begin
-        (create-file-tree)
-        (focus-file-tree!)
-        (size-file-tree!))))
+  (cond
+    [(and tree-view (file-tree-focused?))
+     (let ([width (focused-width)])
+       (when width (set! *file-tree-width* width)))
+     (helix.static.wclose)]
+    [tree-view (editor-set-focus! tree-view)]
+    [else
+     (create-file-tree)
+     (focus-file-tree!)
+     (size-file-tree!)]))
