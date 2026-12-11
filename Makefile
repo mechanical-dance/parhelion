@@ -1,6 +1,10 @@
 # Build and install Parhelion from this checkout. Run `make` from the repo root.
 #
-#   make            build ph, link the runtime, fetch and build the grammars
+#   make            build ph, link the runtime, fetch and build the grammars,
+#                   install language servers, linters and the debugger, and
+#                   offer to install lazygit and omp
+#   make tools      only the language servers, linters and debugger
+#   make panels     only the lazygit and omp offer
 #   make update     pull this checkout, then the same as make
 #   make uninstall  remove ph and the runtime link
 #
@@ -17,11 +21,11 @@ CONFIG    := $(or $(XDG_CONFIG_HOME),$(HOME)/.config)/helix
 RUNTIME   := $(CONFIG)/runtime
 FEATURES  := steel
 
-.PHONY: all install check build link grammars update uninstall help
+.PHONY: all install check build link grammars tools panels update uninstall help
 
 all: install
 
-install: check build link grammars
+install: check build link grammars tools panels
 	@echo
 	@echo "Parhelion is installed: $(BIN)/ph"
 	@case ":$$PATH:" in *":$(BIN):"*) ;; *) \
@@ -29,15 +33,6 @@ install: check build link grammars
 	  echo "$(BIN) is not on your PATH. Add this to your shell's startup file:"; \
 	  echo "  export PATH=\"$(BIN):\$$PATH\"";; \
 	esac
-	@for t in lazygit omp; do \
-	  command -v $$t >/dev/null 2>&1 || missing="$$missing $$t"; \
-	done; \
-	if [ -n "$$missing" ]; then \
-	  echo; \
-	  echo "Optional, not found:$$missing"; \
-	  echo "  lazygit runs the Git panel (F2): https://github.com/jesseduffield/lazygit"; \
-	  echo "  omp runs the AI Chat panel (F5): https://omp.sh"; \
-	fi
 	@echo
 	@echo "Open a project with: ph /path/to/project"
 
@@ -69,6 +64,15 @@ grammars:
 	"$(BIN)/ph" --grammar fetch
 	"$(BIN)/ph" --grammar build
 
+# Language servers, linters and the debugger. Installed without asking; what
+# cannot be installed is listed at the end and does not stop make.
+tools:
+	@sh "$(REPO)/contrib/install-tools.sh" tools
+
+# lazygit and omp, which the Git and AI Chat panels run. Asks first.
+panels:
+	@sh "$(REPO)/contrib/install-tools.sh" panels
+
 update:
 	git -C "$(REPO)" pull --ff-only
 	@$(MAKE) --no-print-directory -C "$(REPO)" install
@@ -78,4 +82,4 @@ uninstall:
 	@if [ "$$(readlink "$(RUNTIME)" 2>/dev/null)" = "$(REPO)/runtime" ]; then rm -f "$(RUNTIME)" && echo "removed $(RUNTIME)"; fi
 
 help:
-	@sed -n '1,10p' "$(firstword $(MAKEFILE_LIST))"
+	@sed -n '1,14p' "$(firstword $(MAKEFILE_LIST))"
