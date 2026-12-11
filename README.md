@@ -67,17 +67,21 @@ patched into it. The fork carries the editor-side changes that layer needs.
 New here? [QUICKSTART.md](./QUICKSTART.md) (also as [HTML](./QUICKSTART.html)) covers install, rust-analyzer on a large repo, and debugging.
 
 
+From the repo root, run:
+
 ```sh
-cargo install --path helix-term --locked --features steel
+make
 ```
 
-That installs `ph`. It takes every Helix flag and argument unchanged
-(`ph --health`, `ph -c file`, `ph file:12:3`, and so on). Link `hx` to it if
-you want the old name: `ln -sf ph ~/.cargo/bin/hx`. Then fetch and build the
-grammars with `ph --grammar fetch && ph --grammar build`, and point
-`~/.config/helix/runtime` at this checkout's `runtime/`: the IDE layer lives
-there, as do the grammars and queries. Set `PARHELION_IDE=0` to start without
-it.
+That builds and installs `ph` into `~/.cargo/bin` and links
+`~/.config/helix/runtime` to this checkout's `runtime/`, where the IDE layer,
+grammars and queries live. It also fetches and builds the grammars. It tells you
+if `~/.cargo/bin` is not on your PATH. `make update` pulls and rebuilds;
+`make uninstall` removes `ph` and the link.
+
+`ph` takes every Helix flag and argument unchanged (`ph --health`, `ph -c file`,
+`ph file:12:3`, and so on). Link `hx` to it if you want the old name:
+`ln -sf ph ~/.cargo/bin/hx`. Set `PARHELION_IDE=0` to start without the IDE.
 
 The Git tab runs [lazygit](https://github.com/jesseduffield/lazygit) and the AI
 Chat tab runs [omp](https://omp.sh); install them for those tabs.

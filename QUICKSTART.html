@@ -125,13 +125,10 @@ footer{background:var(--sky);color:var(--ink)}
  <p>You need git, a C compiler (Xcode Command Line Tools on macOS, <code>build-essential</code> or similar on Linux) and <a href="https://rustup.rs">rustup</a>.</p>
  <div class="cb"><div class="cbh"><span>shell</span><button type="button">Copy</button></div><pre><code>git clone https://github.com/mechanical-dance/parhelion ~/code/parhelion
 cd ~/code/parhelion
-cargo install --path helix-term --locked --features steel
-mkdir -p ~/.config/helix
-ln -sfn ~/code/parhelion/runtime ~/.config/helix/runtime
-ph --grammar fetch &amp;&amp; ph --grammar build</code></pre></div>
- <p>The repo pins its own Rust version, and rustup downloads it on the first build, which takes a few minutes. It installs one binary, <code>ph</code>, which accepts every Helix flag (<code>ph --help</code>).</p>
- <p>The <code>runtime</code> link matters: the IDE panels live there, along with the grammars. Already use Helix? Your <code>~/.config/helix</code> works as is. Point its <code>runtime</code> at Parhelion's, as above.</p>
- <p>Optional: <a href="https://github.com/jesseduffield/lazygit">lazygit</a> for the Git panel and <a href="https://omp.sh">omp</a> for the AI Chat panel.</p>
+make</code></pre></div>
+ <p>The repo pins its own Rust version, and rustup downloads it on the first build, which takes a few minutes. It installs one binary, <code>ph</code>, into <code>~/.cargo/bin</code>, which accepts every Helix flag (<code>ph --help</code>). It also links <code>~/.config/helix/runtime</code> to the checkout, where the IDE panels and grammars live.</p>
+ <p>At the end, <code>make</code> tells you if <code>~/.cargo/bin</code> isn't on your PATH, or if the optional tools are missing: <a href="https://github.com/jesseduffield/lazygit">lazygit</a> for the Git panel and <a href="https://omp.sh">omp</a> for the AI Chat panel.</p>
+ <p>Already use Helix? Your <code>~/.config/helix</code> works as is. If it has its own <code>runtime</code> folder, <code>make</code> leaves it alone and tells you to move it aside. To update later, run <code>make update</code> in the same folder.</p>
 </div></section>
 
 <section class="band ice" id="ra"><div class="wrap">

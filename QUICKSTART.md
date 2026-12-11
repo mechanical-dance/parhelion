@@ -29,22 +29,21 @@ or similar on Linux) and [rustup](https://rustup.rs).
 ```sh
 git clone https://github.com/mechanical-dance/parhelion ~/code/parhelion
 cd ~/code/parhelion
-cargo install --path helix-term --locked --features steel
-mkdir -p ~/.config/helix
-ln -sfn ~/code/parhelion/runtime ~/.config/helix/runtime
-ph --grammar fetch && ph --grammar build
+make
 ```
 
 The repo pins its own Rust version, and rustup downloads it on the first build.
-The build takes a few minutes. It installs one binary, `ph`, which accepts every
-Helix flag (`ph --help`).
+The build takes a few minutes. It installs one binary, `ph`, into
+`~/.cargo/bin`, which accepts every Helix flag (`ph --help`). It also links
+`~/.config/helix/runtime` to the checkout, where the IDE panels and grammars
+live. At the end, `make` tells you if `~/.cargo/bin` isn't on your PATH, or if
+the optional tools are missing: [lazygit](https://github.com/jesseduffield/lazygit)
+for the Git panel and [omp](https://omp.sh) for the AI Chat panel.
 
-The `runtime` link matters: the IDE panels live there, along with the grammars.
-If you already use Helix, your `~/.config/helix` works as is. Point its
-`runtime` at Parhelion's instead, as above.
+If you already use Helix, your `~/.config/helix` works as is. If it has its own
+`runtime` folder, `make` leaves it alone and tells you to move it aside.
 
-Optional: [lazygit](https://github.com/jesseduffield/lazygit) for the Git panel
-and [omp](https://omp.sh) for the AI Chat panel.
+To update later, run `make update` in the same folder.
 
 ## 2. Add rust-analyzer
 
