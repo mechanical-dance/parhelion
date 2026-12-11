@@ -89,6 +89,7 @@ Editor-side changes in this fork, on top of the Steel branch:
 | `statusline.divider` | The one-line status bar |
 | Window resize commands | Ported from upstream PR #14559 |
 | Split layout kept inside its container | A wide panel can no longer push a window off screen and crash the render |
+| Steel engine lock counts its callers | Two overlapping script calls could leave the editor frozen at full CPU |
 
 ## Building
 
