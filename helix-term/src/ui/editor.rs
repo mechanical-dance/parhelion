@@ -1705,6 +1705,18 @@ impl Component for EditorView {
             }
         }
 
+        // A plugin panel below the editor (bottom clipping) gets the
+        // commandline row as its border, so no blank row sits between
+        // them. Status messages and pending keys are drawn over it.
+        if cx.editor.editor_clipping.bottom.is_some_and(|b| b > 0) {
+            surface.set_string(
+                area.x,
+                area.y + area.height.saturating_sub(1),
+                &"─".repeat(area.width as usize),
+                cx.editor.theme.get("ui.window"),
+            );
+        }
+
         let key_width = 15u16; // for showing pending keys
         let mut status_msg_width = 0;
 
