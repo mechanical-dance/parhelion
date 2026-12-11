@@ -228,7 +228,8 @@ impl EditorView {
             );
 
             // if we're not at the edge of the screen, draw a right border
-            if viewport.right() != view.area.right() {
+            // (and the border column is on screen: a squeezed view can sit at its edge)
+            if viewport.right() != view.area.right() && area.right() < surface.area.right() {
                 let x = area.right();
                 let border_style = theme.get("ui.window");
                 for y in area.top()..area.bottom() {

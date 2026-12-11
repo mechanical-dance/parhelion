@@ -516,18 +516,22 @@ impl Tree {
                                 let bounds = container.children.bounds[i];
                                 let height = (area.height as f64 * bounds.portion).floor() as u16;
 
+                                // Kept inside the container: a container squeezed to
+                                // nothing (a panel taking the whole screen) must not
+                                // place a child past its edge.
+                                let bottom = container.area.y + container.area.height;
                                 let mut area = Rect::new(
                                     container.area.x,
-                                    child_y,
+                                    child_y.min(bottom),
                                     container.area.width,
-                                    height,
+                                    height.min(bottom.saturating_sub(child_y)),
                                 );
                                 child_y += height;
 
                                 // last child takes the remaining height because we can get uneven
                                 // space from rounding
                                 if i == len - 1 {
-                                    area.height = container.area.y + container.area.height - area.y;
+                                    area.height = bottom.saturating_sub(area.y);
                                 }
 
                                 self.stack.push((*child, area));
@@ -548,10 +552,12 @@ impl Tree {
                                 let bounds = container.children.bounds[i];
                                 let width = (used_area as f64 * bounds.portion).floor() as u16;
 
+                                // Kept inside the container, as above.
+                                let right = container.area.x + container.area.width;
                                 let mut area = Rect::new(
-                                    child_x,
+                                    child_x.min(right),
                                     container.area.y,
-                                    width,
+                                    width.min(right.saturating_sub(child_x)),
                                     container.area.height,
                                 );
                                 child_x += width + inner_gap;
@@ -559,7 +565,7 @@ impl Tree {
                                 // last child takes the remaining width because we can get uneven
                                 // space from rounding
                                 if i == len - 1 {
-                                    area.width = container.area.x + container.area.width - area.x;
+                                    area.width = right.saturating_sub(area.x);
                                 }
 
                                 self.stack.push((*child, area));
