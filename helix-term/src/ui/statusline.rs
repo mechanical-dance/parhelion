@@ -66,8 +66,22 @@ pub fn render(context: &mut RenderContext, viewport: Rect, surface: &mut Surface
     surface.set_style(viewport.with_height(1), base_style);
     let config = context.editor.config();
 
+    let divider = config.statusline.divider.clone();
+    let divider_style = base_style.patch(context.editor.theme.get("ui.statusline.separator"));
+
     macro_rules! render_elem {
         ($side:ident $element:expr) => {
+            let start = context.parts.$side.0.len();
+            render_elem_inner!($side $element);
+            if let Some(divider) = &divider {
+                divide(&mut context.parts.$side.0, start, divider, divider_style);
+            }
+        };
+    }
+
+    macro_rules! render_elem_inner {
+        ($side:ident $element:expr) => {
+            'elem: {
             // calling external function makes sense here to special case
             #[cfg(feature = "steel")]
             {
@@ -86,13 +100,14 @@ pub fn render(context: &mut RenderContext, viewport: Rect, surface: &mut Surface
                     spans.into_iter().for_each(|e| {
                         append(&mut context.parts.$side, e, base_style);
                     });
-                    continue;
+                    break 'elem;
                 }
             }
             let render = get_render_function(&$element);
             (render)(context, |context, span| {
                 append(&mut context.parts.$side, span, base_style)
             });
+            }
         };
     }
 
@@ -100,11 +115,26 @@ pub fn render(context: &mut RenderContext, viewport: Rect, surface: &mut Surface
         render_elem!(left element_id);
     }
 
+    // With a divider the bar is one left-aligned run: left, center, right.
+    if divider.is_some() {
+        for element_id in config.statusline.center.iter().chain(&config.statusline.right) {
+            render_elem!(left element_id);
+        }
+        surface.set_spans(
+            viewport.x,
+            viewport.y,
+            &context.parts.left,
+            (context.parts.left.width() as u16).min(viewport.width),
+        );
+        return;
+    }
+
     surface.set_spans(
         viewport.x,
         viewport.y,
         &context.parts.left,
-        context.parts.left.width() as u16,
+        // A narrow view (the file tree) must not spill into its neighbour.
+        (context.parts.left.width() as u16).min(viewport.width),
     );
 
     // Right side of the status line.
@@ -142,6 +172,36 @@ pub fn render(context: &mut RenderContext, viewport: Rect, surface: &mut Surface
         &context.parts.center,
         center_width,
     );
+}
+
+/// With `statusline.divider` set: trim the outer whitespace of the element
+/// rendered into `spans[start..]`, drop it if nothing is left, and otherwise
+/// put the divider before it when something precedes it.
+fn divide<'a>(spans: &mut Vec<Span<'a>>, start: usize, divider: &str, style: Style) {
+    for i in start..spans.len() {
+        let trimmed = spans[i].content.trim_start();
+        if trimmed.len() != spans[i].content.len() {
+            spans[i].content = trimmed.to_string().into();
+        }
+        if !spans[i].content.is_empty() {
+            break;
+        }
+    }
+    for i in (start..spans.len()).rev() {
+        let trimmed = spans[i].content.trim_end();
+        if trimmed.len() != spans[i].content.len() {
+            spans[i].content = trimmed.to_string().into();
+        }
+        if !spans[i].content.is_empty() {
+            break;
+        }
+    }
+    if spans[start..].iter().all(|s| s.content.is_empty()) {
+        spans.truncate(start);
+        return;
+    }
+    let lead = if start > 0 { divider.to_string() } else { " ".to_string() };
+    spans.insert(start, Span::styled(lead, style));
 }
 
 fn append<'a>(buffer: &mut Spans<'a>, mut span: Span<'a>, base_style: Style) {

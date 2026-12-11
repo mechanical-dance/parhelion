@@ -687,6 +687,10 @@ pub struct StatusLineConfig {
     #[serde(serialize_with = "serialize_status_line_elements")]
     pub right: Vec<StatusLineElement>,
     pub separator: String,
+    /// Put between every element that renders something, with the
+    /// elements' own outer padding trimmed. The bar then becomes one
+    /// left-aligned run: left, center, then right. Unset keeps Helix's layout.
+    pub divider: Option<String>,
     pub mode: ModeConfig,
     pub diagnostics: Vec<Severity>,
     pub workspace_diagnostics: Vec<Severity>,
@@ -713,6 +717,7 @@ impl Default for StatusLineConfig {
                 E::FileEncoding,
             ],
             separator: String::from("│"),
+            divider: None,
             mode: ModeConfig::default(),
             diagnostics: vec![Severity::Warning, Severity::Error],
             workspace_diagnostics: vec![Severity::Warning, Severity::Error],
