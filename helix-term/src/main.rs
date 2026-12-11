@@ -39,7 +39,7 @@ async fn main_impl() -> Result<i32> {
 {}
 
 USAGE:
-    parhelion [FLAGS] [files]...
+    ph [FLAGS] [files]...
 
 ARGS:
     <files>...    Set the input file to use, position can also be specified via file[:row[:col]]

@@ -96,9 +96,10 @@ Editor-side changes in this fork, on top of the Steel branch:
 cargo install --path helix-term --locked --features steel
 ```
 
-That installs `parhelion`. Link `hx` to it if you want the old name:
-`ln -sf parhelion ~/.cargo/bin/hx`. Then fetch and build the grammars with
-`parhelion --grammar fetch && parhelion --grammar build`, and point
+That installs `ph`. It takes every Helix flag and argument unchanged
+(`ph --health`, `ph -c file`, `ph file:12:3`, and so on). Link `hx` to it if
+you want the old name: `ln -sf ph ~/.cargo/bin/hx`. Then fetch and build the
+grammars with `ph --grammar fetch && ph --grammar build`, and point
 `~/.config/helix/runtime` at this checkout's `runtime/`.
 
 ## Upstream
