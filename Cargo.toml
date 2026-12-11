@@ -16,6 +16,8 @@ members = [
   "helix-stdx",
   "xtask",
 ]
+# The practice project ph --tutor copies out; a crate of its own.
+exclude = ["runtime/tutor-project"]
 
 default-members = [
   "helix-term"

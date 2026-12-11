@@ -18,6 +18,74 @@ fn setup_logging(verbosity: u64) -> Result<()> {
     Ok(())
 }
 
+/// `ph --tutor` with the IDE layer works through a small practice project rather
+/// than a single buffer, so the tree, panels and code navigation have something
+/// to act on. Each run starts from a fresh copy of runtime/tutor-project, made a
+/// git repository so the Git panel has a history to show. Returns the copy, or
+/// None to fall back to the plain tutor (no IDE layer, or no bundled project).
+#[cfg(feature = "steel")]
+fn prepare_tutor_project() -> Option<std::path::PathBuf> {
+    use std::process::{Command, Stdio};
+
+    fn copy_dir(from: &std::path::Path, to: &std::path::Path) -> std::io::Result<()> {
+        std::fs::create_dir_all(to)?;
+        for entry in std::fs::read_dir(from)? {
+            let entry = entry?;
+            let target = to.join(entry.file_name());
+            if entry.file_type()?.is_dir() {
+                if entry.file_name() != "target" {
+                    copy_dir(&entry.path(), &target)?;
+                }
+            } else {
+                std::fs::copy(entry.path(), target)?;
+            }
+        }
+        Ok(())
+    }
+
+    if !helix_term::keymap::default::ide_enabled() {
+        return None;
+    }
+    let source = helix_loader::runtime_file("tutor-project");
+    if !source.join("TUTOR").exists() {
+        return None;
+    }
+    let project = helix_loader::cache_dir().join("tutor");
+    if project.exists() {
+        std::fs::remove_dir_all(&project).ok()?;
+    }
+    copy_dir(&source, &project).ok()?;
+
+    // Without git the tutor still works; only the Git lesson has nothing to show.
+    let git = |args: &[&str]| {
+        Command::new("git")
+            .args(args)
+            .current_dir(&project)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .is_ok_and(|status| status.success())
+    };
+    let _ = git(&["init", "-q"])
+        && git(&["add", "-A"])
+        && git(&[
+            "-c",
+            "user.name=Parhelion",
+            "-c",
+            "user.email=tutor@localhost",
+            "-c",
+            "commit.gpgsign=false",
+            "-c",
+            "core.hooksPath=/dev/null",
+            "commit",
+            "-q",
+            "-m",
+            "Start the tutor",
+        ]);
+    Some(project)
+}
+
 fn main() -> Result<()> {
     let exit_code = main_impl()?;
     std::process::exit(exit_code);
@@ -102,6 +170,19 @@ FLAGS:
     }
 
     setup_logging(args.verbosity).context("failed to initialize logging")?;
+
+    #[cfg(feature = "steel")]
+    if args.load_tutor {
+        if let Some(project) = prepare_tutor_project() {
+            // Open the lesson file inside the project, which becomes the working
+            // directory. PARHELION_TUTOR tells the IDE layer to open the tree.
+            args.load_tutor = false;
+            args.files.clear();
+            args.files.insert(project.join("TUTOR"), Vec::new());
+            args.working_directory = Some(project);
+            std::env::set_var("PARHELION_TUTOR", "1");
+        }
+    }
 
     // Before setting the working directory, resolve all the paths in args.files
     for (path, _) in args.files.iter_mut2() {

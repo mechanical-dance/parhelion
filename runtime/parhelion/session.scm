@@ -65,22 +65,36 @@
         (filter (lambda (line) (not (equal? line ""))) (split-many text "\n")))
       '()))
 
-;; Reopen the session only when ph started without files of its own.
+;; `ph --tutor` sets this in its practice project, which always opens with the tree.
+(define (tutor?)
+  (equal? (with-handler (lambda (e) #false) (env-var "PARHELION_TUTOR")) "1"))
+
+;; Open the tree; keep focus on the open file if there is one.
+(define (open-tree!)
+  (define file? (not (null? (open-paths))))
+  (file-tree-toggle)
+  (when file?
+    (helix.static.jump_view_right)))
+
+;; Reopen the session only when ph started without files of its own. A
+;; workspace with no session yet opens with just the tree.
 (define (session-restore!)
-  (when (null? (open-paths))
-    (define lines (read-session))
-    (when (>= (length lines) 3)
-      (define tree? (equal? (list-ref lines 0) "tree"))
-      (define focused (list-ref lines 1))
-      (define line (string->number (list-ref lines 2)))
-      (define files (filter path-exists? (list-tail lines 3)))
-      (for-each helix.open files)
-      (when (path-exists? focused)
-        (helix.open focused)
-        (when line (helix.goto-line line)))
-      (when tree?
-        (file-tree-toggle)
-        (helix.static.jump_view_right))))
+  (define lines (read-session))
+  (cond
+    [(tutor?) (open-tree!)]
+    [(not (null? (open-paths))) void]
+    [(>= (length lines) 3)
+     (let ([tree? (equal? (list-ref lines 0) "tree")]
+           [focused (list-ref lines 1)]
+           [line (string->number (list-ref lines 2))]
+           [files (filter path-exists? (list-tail lines 3))])
+       (for-each helix.open files)
+       (when (path-exists? focused)
+         (helix.open focused)
+         (when line (helix.goto-line line)))
+       (when tree?
+         (open-tree!)))]
+    [else (open-tree!)])
   (set! *session-ready* #true))
 
 (register-hook "document-opened" (lambda (_) (session-save!)))
