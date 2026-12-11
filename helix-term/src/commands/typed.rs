@@ -116,15 +116,44 @@ fn quit(cx: &mut compositor::Context, _args: Args, event: PromptEvent) -> anyhow
         return Ok(());
     }
 
+    let trees = file_trees_left_alone(cx.editor);
+
     // last view and we have unsaved changes
-    if cx.editor.tree.views().count() == 1 {
+    if cx.editor.tree.views().count() == 1 || !trees.is_empty() {
         buffers_remaining_impl(cx.editor)?
     }
 
     cx.block_try_flush_writes()?;
+    for view_id in trees {
+        cx.editor.close(view_id);
+    }
     cx.editor.close(view!(cx.editor).id);
 
     Ok(())
+}
+
+/// The file tree's windows, if they are all that would be left once the focused
+/// window closes. `:q` then quits, rather than leaving the tree alone on screen.
+fn file_trees_left_alone(editor: &Editor) -> Vec<ViewId> {
+    let focus = editor.tree.focus;
+    let others: Vec<_> = editor
+        .tree
+        .views()
+        .filter(|(view, _)| view.id != focus)
+        .map(|(view, _)| (view.id, view.doc))
+        .collect();
+    let all_trees = !others.is_empty()
+        && others.iter().all(|(_, doc_id)| {
+            editor
+                .document(*doc_id)
+                .and_then(|doc| doc.language_name())
+                == Some("file-tree")
+        });
+    if all_trees {
+        others.into_iter().map(|(view_id, _)| view_id).collect()
+    } else {
+        Vec::new()
+    }
 }
 
 fn force_quit(cx: &mut compositor::Context, _args: Args, event: PromptEvent) -> anyhow::Result<()> {
@@ -133,6 +162,9 @@ fn force_quit(cx: &mut compositor::Context, _args: Args, event: PromptEvent) -> 
     }
 
     cx.block_try_flush_writes()?;
+    for view_id in file_trees_left_alone(cx.editor) {
+        cx.editor.close(view_id);
+    }
     cx.editor.close(view!(cx.editor).id);
 
     Ok(())
