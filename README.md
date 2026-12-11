@@ -93,6 +93,9 @@ Editor-side changes in this fork, on top of the Steel branch:
 
 ## Building
 
+New here? [QUICKSTART.md](./QUICKSTART.md) (also as [HTML](./QUICKSTART.html)) covers install, rust-analyzer on a large repo, and debugging.
+
+
 ```sh
 cargo install --path helix-term --locked --features steel
 ```
