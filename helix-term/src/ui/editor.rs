@@ -57,6 +57,11 @@ pub enum InsertEvent {
     RequestCompletion,
 }
 
+/// The language the IDE layer's file tree buffer uses (runtime/parhelion/file-tree.scm).
+const FILE_TREE_LANGUAGE: &str = "file-tree";
+/// The file tree's label in the bufferline.
+const FILE_TREE_TAB: &str = "[tree]";
+
 impl EditorView {
     pub fn new(keymaps: Keymaps) -> Self {
         Self {
@@ -701,14 +706,25 @@ impl EditorView {
         let mut x = viewport.x;
         let current_doc = view!(editor).doc;
 
-        for doc in editor.documents() {
-            let fname = doc
-                .path()
-                .unwrap_or(&scratch)
-                .file_name()
-                .unwrap_or_default()
-                .to_str()
-                .unwrap_or_default();
+        // The IDE's file tree (a buffer in the file-tree language) is always the
+        // first tab, labelled [tree], whatever name the status bar gives it.
+        let is_tree = |doc: &&Document| doc.language_name() == Some(FILE_TREE_LANGUAGE);
+        let docs = editor
+            .documents()
+            .filter(is_tree)
+            .chain(editor.documents().filter(|doc| !is_tree(doc)));
+
+        for doc in docs {
+            let fname = if is_tree(&doc) {
+                FILE_TREE_TAB
+            } else {
+                doc.path()
+                    .unwrap_or(&scratch)
+                    .file_name()
+                    .unwrap_or_default()
+                    .to_str()
+                    .unwrap_or_default()
+            };
 
             let style = if current_doc == doc.id() {
                 bufferline_active
