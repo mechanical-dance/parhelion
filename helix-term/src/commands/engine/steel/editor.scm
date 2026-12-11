@@ -327,6 +327,12 @@
 (define editor-set-view-gutters! helix.editor-set-view-gutters!)
 (provide editor-set-view-gutters!)
 
+;;@doc
+;;Mark a document as unmodified, for plugin buffers that are never saved, so the status bar
+;;shows no [+]. Returns #false when the document does not exist.
+(define editor-document-reset-modified! helix.editor-document-reset-modified!)
+(provide editor-document-reset-modified!)
+
 (provide editor-document-reload)
 ;;@doc
 ;;Reload a document.

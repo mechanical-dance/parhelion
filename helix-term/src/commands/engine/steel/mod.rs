@@ -1578,6 +1578,22 @@ fn load_editor_api(engine: &mut Engine, generate_sources: bool) {
                 }
             },
         )
+        // Mark a document as unmodified, for plugin buffers that are never saved
+        // (the file tree) so the status bar shows no [+]. Returns #false when the
+        // document does not exist.
+        .register_fn_with_ctx(
+            CTX,
+            "editor-document-reset-modified!",
+            |cx: &mut Context, doc: DocumentId| -> bool {
+                match cx.editor.documents.get_mut(&doc) {
+                    Some(doc) => {
+                        doc.reset_modified();
+                        true
+                    }
+                    None => false,
+                }
+            },
+        )
         .register_fn_with_ctx(
             CTX,
             "editor-document-reload",
