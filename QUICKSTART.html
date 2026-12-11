@@ -143,8 +143,8 @@ make</code></pre></div>
  <h2>Open a project</h2>
  <div class="cb"><div class="cbh"><span>shell</span><button type="button">Copy</button></div><pre><code>cd /path/to/your/project
 ph .</code></pre></div>
- <p>The project tree opens as the first tab, <code>[tree]</code>. The first time you open a folder, Parhelion asks whether to trust it: trusting lets the project's own <code>.helix/</code> settings load. Language servers start either way, and the status bar shows their progress.</p>
- <p class="note">To learn the keys hands-on, run <code>ph --tutor</code>. It's a 15-minute interactive lesson, and the best place to start.</p>
+ <p>The project tree opens as the first tab, <code>[tree]</code>. Language servers start on their own, and the status bar shows their progress. If the project has its own <code>.helix/</code> settings, Parhelion asks once whether to trust them.</p>
+ <p class="note">To learn hands-on, run <code>ph --tutor</code>, the best place to start. It opens a small practice project, with the tree, and walks you through using it: opening files, editing, searching, jumping around the code, the panels and git. Each run starts from a fresh copy, so nothing you break there matters.</p>
 </div></section>
 
 <section class="band" id="basics"><div class="wrap">
@@ -164,7 +164,7 @@ ph .</code></pre></div>
   <thead><tr><th>Command</th><th>What it does</th></tr></thead>
   <tbody>
    <tr><td><code>:w</code></td><td>Save</td></tr>
-   <tr><td><code>:q</code></td><td>Quit (refuses if there are unsaved changes)</td></tr>
+   <tr><td><code>:q</code></td><td>Quit, tree and all (refuses if there are unsaved changes)</td></tr>
    <tr><td><code>:wq</code></td><td>Save and quit</td></tr>
    <tr><td><code>:q!</code></td><td>Quit and throw the changes away</td></tr>
   </tbody>

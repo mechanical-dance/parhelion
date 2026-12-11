@@ -54,13 +54,14 @@ cd /path/to/your/project
 ph .
 ```
 
-The project tree opens as the first tab, `[tree]`. The first time you open a
-folder, Parhelion asks whether to trust it: trusting lets the project's own
-`.helix/` settings load. Language servers start either way, and the status bar
-shows their progress.
+The project tree opens as the first tab, `[tree]`. Language servers start on
+their own, and the status bar shows their progress. If the project has its own
+`.helix/` settings, Parhelion asks once whether to trust them.
 
-To learn the keys hands-on, run `ph --tutor`. It's a 15-minute interactive
-lesson, and the best place to start.
+To learn hands-on, run `ph --tutor`, the best place to start. It opens a small
+practice project, with the tree, and walks you through using it: opening
+files, editing, searching, jumping around the code, the panels and git. Each
+run starts from a fresh copy, so nothing you break there matters.
 
 ## 3. The basics
 
@@ -83,7 +84,7 @@ Press `:` to type a command, then Enter.
 | Command | What it does |
 |---|---|
 | `:w` | Save |
-| `:q` | Quit (refuses if there are unsaved changes) |
+| `:q` | Quit, tree and all (refuses if there are unsaved changes) |
 | `:wq` | Save and quit |
 | `:q!` | Quit and throw the changes away |
 
