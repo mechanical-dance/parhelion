@@ -178,7 +178,11 @@ FLAGS:
             // directory. PARHELION_TUTOR tells the IDE layer to open the tree.
             args.load_tutor = false;
             args.files.clear();
-            args.files.insert(project.join("TUTOR"), Vec::new());
+            // One position, the top: an empty list would mean no cursor.
+            args.files.insert(
+                project.join("TUTOR"),
+                vec![helix_core::Position::default()],
+            );
             args.working_directory = Some(project);
             std::env::set_var("PARHELION_TUTOR", "1");
         }

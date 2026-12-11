@@ -712,8 +712,8 @@
 
  1. Open src/garden.rs.
  2. Put the cursor on next_day.
- 3. Type Space then r. The old name is ready to edit: type
-    tomorrow and press Enter.
+ 3. Type Space then r. The prompt holds the old name: Ctrl-u
+    clears it. Type tomorrow and press Enter.
  4. src/garden.rs and src/main.rs both change, so both show [+].
  5. Type :wa and Enter to save every file.
 
