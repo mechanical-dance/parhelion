@@ -35,7 +35,7 @@ default = ["git"] # Add steel here for development
 unicode-lines = ["helix-core/unicode-lines", "helix-view/unicode-lines"]
 integration = ["helix-event/integration_test"]
 git = ["helix-vcs/git"]
-steel = ["dep:steel-core", "dep:steel-doc", "helix-core/steel", "helix-view/steel", "tui/steel", "helix-lsp/steel"]
+steel = ["dep:steel-core", "dep:steel-doc", "dep:abi_stable", "dep:portable-pty", "dep:vt100", "helix-core/steel", "helix-view/steel", "tui/steel", "helix-lsp/steel"]
 
 [[bin]]
 name = "ph"
@@ -89,6 +89,10 @@ serde = { version = "1.0", features = ["derive"] }
 # plugin support
 steel-core = { workspace = true, optional = true }
 steel-doc = { git = "https://github.com/mattwparas/steel.git", optional = true }
+# The IDE panels' terminal library (commands/engine/steel/term)
+abi_stable = { version = "0.11.3", optional = true }
+portable-pty = { version = "0.9", optional = true }
+vt100 = { version = "0.15", optional = true }
 
 globset = "0.4.16"
 dashmap = "6.2"

@@ -556,6 +556,13 @@ impl Application {
                         colors_ok
                     })
             })
+            .or_else(|| {
+                // With the IDE layer on and no theme set, Parhelion's own theme.
+                let ide = cfg!(feature = "steel") && crate::keymap::default::ide_enabled();
+                (config.theme.is_none() && ide && true_color)
+                    .then(|| editor.theme_loader.load("parhelion").ok())
+                    .flatten()
+            })
             .unwrap_or_else(|| editor.theme_loader.default_theme(true_color));
         let _ = editor.set_theme(theme);
     }

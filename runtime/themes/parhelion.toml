@@ -1,0 +1,8 @@
+# Parhelion: base16_transparent with a slightly lighter editor background and a
+# palette-matched bufferline. The default theme when the IDE layer is on.
+inherits = "base16_transparent"
+
+"ui.background" = { bg = "#2d3c44" }
+"ui.bufferline" = { fg = "#93bdb7", bg = "#253139" }
+"ui.bufferline.active" = { fg = "#253139", bg = "#90ebfe", modifiers = ["bold"] }
+"ui.bufferline.background" = { bg = "#253139" }

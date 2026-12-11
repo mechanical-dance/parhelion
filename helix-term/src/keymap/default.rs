@@ -416,9 +416,25 @@ pub fn default() -> HashMap<Mode, KeyTrie> {
         "home" => goto_line_start,
         "end" => goto_line_end_newline,
     });
-    hashmap!(
+    #[allow(unused_mut)]
+    let mut keys = hashmap!(
         Mode::Normal => normal,
         Mode::Select => select,
         Mode::Insert => insert,
-    )
+    );
+    #[cfg(feature = "steel")]
+    if ide_enabled() {
+        super::merge_keys(&mut keys, ide_keys());
+    }
+    keys
+}
+
+/// Whether the bundled IDE layer is on: `PARHELION_IDE=0` turns it off.
+pub fn ide_enabled() -> bool {
+    !std::env::var("PARHELION_IDE").is_ok_and(|v| v == "0" || v == "false")
+}
+
+/// The IDE layer's keys (ide.toml): panels on F1-F5, IDE-style Cmd keys.
+pub fn ide_keys() -> HashMap<Mode, KeyTrie> {
+    toml::from_str(include_str!("ide.toml")).expect("keymap/ide.toml is valid")
 }

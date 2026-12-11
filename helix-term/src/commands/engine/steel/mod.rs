@@ -1,4 +1,6 @@
 pub mod components;
+#[cfg(unix)]
+mod term;
 
 use arc_swap::{ArcSwap, ArcSwapAny};
 use helix_core::{
@@ -1550,7 +1552,8 @@ fn load_editor_api(engine: &mut Engine, generate_sources: bool) {
                         .iter()
                         .map(|diag| {
                             let line = diag.line;
-                            let line_start = text.line_to_char(line.min(text.len_lines().saturating_sub(1)));
+                            let line_start =
+                                text.line_to_char(line.min(text.len_lines().saturating_sub(1)));
                             let col = diag.range.start.saturating_sub(line_start);
                             let severity = match diag.severity {
                                 Some(Severity::Hint) | None => 0,
@@ -1636,7 +1639,11 @@ fn load_editor_api(engine: &mut Engine, generate_sources: bool) {
                     view_ids
                 };
                 let x = doc_mut!(cx.editor, &doc);
-                let insert = if text.is_empty() { None } else { Some(Tendril::from(text.as_str())) };
+                let insert = if text.is_empty() {
+                    None
+                } else {
+                    Some(Tendril::from(text.as_str()))
+                };
                 let transaction =
                     Transaction::change(x.text(), std::iter::once((from, to, insert)));
                 let view = view_mut!(cx.editor, view_ids[0]);
@@ -2406,6 +2413,15 @@ fn preferred_config_path(file_name: &str) -> PathBuf {
     } else {
         helix_loader::config_dir().join(file_name)
     }
+}
+
+/// The bundled IDE layer, `runtime/parhelion`, unless `PARHELION_IDE=0` turns it off.
+pub fn bundled_ide_dir() -> Option<PathBuf> {
+    if !crate::keymap::default::ide_enabled() {
+        return None;
+    }
+    let dir = helix_loader::runtime_file("parhelion");
+    dir.join("helix.scm").exists().then_some(dir)
 }
 
 pub fn helix_module_file() -> PathBuf {
@@ -3433,6 +3449,30 @@ fn run_initialization_script(
             .unwrap(),
         );
 
+        // The bundled IDE layer (runtime/parhelion): its helix.scm first, so its
+        // commands exist before the user's config, then its init.scm.
+        if let Some(ide_dir) = bundled_ide_dir() {
+            let ide_module = ide_dir.join("helix.scm");
+            let res = guard.run_with_reference_from_path(
+                cx,
+                CTX,
+                &format!(r#"(require {:?})"#, ide_module.to_str().unwrap()),
+                ide_dir.join("init.scm"),
+            );
+            if let Err(e) = res {
+                present_error_inside_engine_context(cx, guard, e);
+            } else {
+                let ide_init = ide_dir.join("init.scm");
+                if let Ok(contents) = std::fs::read_to_string(&ide_init) {
+                    if let Err(e) = guard.run_with_reference_from_path::<Context, Context>(
+                        cx, CTX, &contents, ide_init,
+                    ) {
+                        present_error_inside_engine_context(cx, guard, e);
+                    }
+                }
+            }
+        }
+
         if helix_module_path.exists() {
             log::info!("Loading helix.scm from context: {:?}", helix_init_path);
             let res = guard.run_with_reference_from_path(
@@ -4418,6 +4458,22 @@ fn configure_engine_impl(mut engine: Engine) -> Engine {
     for dir in helix_loader::runtime_dirs() {
         engine.add_search_directory(dir.to_owned());
     }
+
+    // The IDE panels' terminal library, built in: `(require-builtin parhelion/term)`.
+    #[cfg(unix)]
+    if let Err(e) =
+        engine.register_external_module(abi_stable::std_types::RBox::new(term::build_module()))
+    {
+        log::error!("Unable to register parhelion/term: {}", e);
+    }
+
+    // A file under the runtime directories, as the editor finds it: the bundled
+    // IDE layer uses it to find its own files (runtime/parhelion/...).
+    engine.register_fn("helix-runtime-file", |rel: String| -> String {
+        helix_loader::runtime_file(rel)
+            .to_string_lossy()
+            .into_owned()
+    });
 
     engine.register_value(CTX, SteelVal::Void);
     engine.register_value(CONFIG, SteelVal::Void);

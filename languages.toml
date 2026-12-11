@@ -5510,3 +5510,12 @@ indent = { tab-width = 2, unit = "  " }
 [[grammar]]
 name = "concerto"
 source = { git = "https://github.com/accordproject/concerto-tree-sitter", rev = "920ba23ea93af56b19dfc38fcddf80b3ddc62685" }
+
+# Parhelion's file tree sidebar (runtime/parhelion/file-tree.scm) sets this
+# language on its buffer, so long names scroll instead of wrapping. The
+# bufferline also uses it to find the tree's tab.
+[[language]]
+name = "file-tree"
+scope = "text.file-tree"
+file-types = []
+soft-wrap = { enable = false }

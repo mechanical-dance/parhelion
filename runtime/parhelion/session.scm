@@ -1,0 +1,89 @@
+;; Per-workspace sessions: the open files, the focused file and its line, and whether
+;; the file tree was open. Running `ph` with no files in a workspace reopens them.
+;;
+;; Helix has no quit hook, so the session is written whenever a file is opened,
+;; closed or loses focus, and when the terminal loses focus.
+;;
+;; One file per workspace in ~/.local/state/helix/sessions/, named after the
+;; workspace path with "/" replaced by "%". Line 1 is "tree" or "no-tree", line 2
+;; the focused file, line 3 its line number, and every later line an open file.
+
+(require (prefix-in helix. "helix/commands.scm"))
+(require (prefix-in helix.static. "helix/static.scm"))
+(require "helix/editor.scm")
+(require "helix/misc.scm")
+(require "labelled-buffers.scm")
+(require "file-tree.scm")
+
+(provide session-restore! session-save!)
+
+;; Saving is off until the restore has run, so starting ph never overwrites the
+;; session with an empty one before it is read.
+(define *session-ready* #false)
+
+(define (session-dir)
+  (string-append (env-var "HOME") "/.local/state/helix/sessions"))
+
+(define (session-file)
+  (string-append (session-dir) "/" (string-replace (helix-find-workspace) "/" "%")))
+
+(define (open-paths)
+  (filter (lambda (p) p) (map editor-document->path (editor-all-documents))))
+
+(define (file-tree-visible?)
+  (define doc-id (maybe-fetch-doc-id FILE-TREE))
+  (if (and doc-id (editor-doc-in-view? doc-id)) #true #false))
+
+;; The last file that had focus. Kept when focus is in the tree, which has no path.
+(define *focused* #false)
+(define *focused-line* 1)
+
+(define (session-save!)
+  (when *session-ready*
+    (define current (helix.static.cx->current-file))
+    (when current
+      (set! *focused* current)
+      (set! *focused-line* (+ 1 (helix.static.get-current-line-number))))
+    (define paths (open-paths))
+    (unless (null? paths)
+      (create-directory! (session-dir))
+      (let ([port (open-output-file (session-file) #:exists 'truncate)]
+            [lines (append (list (if (file-tree-visible?) "tree" "no-tree")
+                                 (or *focused* "-")
+                                 (number->string *focused-line*))
+                           paths)])
+        ;; write-string, not write-line!: write-line! puts quotes around strings.
+        (write-string (string-append (string-join lines "\n") "\n") port)
+        (close-output-port port)))))
+
+(define (read-session)
+  (define path (session-file))
+  (if (path-exists? path)
+      (let* ([port (open-input-file path)]
+             [text (read-port-to-string port)])
+        (close-input-port port)
+        (filter (lambda (line) (not (equal? line ""))) (split-many text "\n")))
+      '()))
+
+;; Reopen the session only when ph started without files of its own.
+(define (session-restore!)
+  (when (null? (open-paths))
+    (define lines (read-session))
+    (when (>= (length lines) 3)
+      (define tree? (equal? (list-ref lines 0) "tree"))
+      (define focused (list-ref lines 1))
+      (define line (string->number (list-ref lines 2)))
+      (define files (filter path-exists? (list-tail lines 3)))
+      (for-each helix.open files)
+      (when (path-exists? focused)
+        (helix.open focused)
+        (when line (helix.goto-line line)))
+      (when tree?
+        (file-tree-toggle)
+        (helix.static.jump_view_right))))
+  (set! *session-ready* #true))
+
+(register-hook "document-opened" (lambda (_) (session-save!)))
+(register-hook "document-closed" (lambda (_) (session-save!)))
+(register-hook "document-focus-lost" (lambda (_) (session-save!)))
+(register-hook "terminal-focus-lost" (lambda () (session-save!)))
