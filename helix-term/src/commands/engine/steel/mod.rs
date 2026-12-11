@@ -1641,6 +1641,17 @@ fn load_editor_api(engine: &mut Engine, generate_sources: bool) {
         )
         .register_fn_with_ctx(
             CTX,
+            "editor-view-ensure-cursor-in-view!",
+            |cx: &mut Context, view: ViewId| -> bool {
+                if !cx.editor.tree.contains(view) {
+                    return false;
+                }
+                cx.editor.ensure_cursor_in_view(view);
+                true
+            },
+        )
+        .register_fn_with_ctx(
+            CTX,
             "editor-document-reload",
             |cx: &mut Context, doc: DocumentId| -> anyhow::Result<()> {
                 let scrolloff = cx.editor.config().scrolloff;

@@ -339,6 +339,12 @@
 (define editor-document-replace! helix.editor-document-replace!)
 (provide editor-document-replace!)
 
+;;@doc
+;;Scroll a view so its cursor is in sight, as a command does after it moves the cursor.
+;;Returns #false when the view does not exist.
+(define editor-view-ensure-cursor-in-view! helix.editor-view-ensure-cursor-in-view!)
+(provide editor-view-ensure-cursor-in-view!)
+
 (provide editor-document-reload)
 ;;@doc
 ;;Reload a document.
