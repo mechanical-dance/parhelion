@@ -173,10 +173,17 @@ impl Application {
         } else if !args.files.is_empty() {
             let mut files_it = args.files.into_iter().peekable();
 
-            // If the first file is a directory, skip it and open a picker
+            // If the first file is a directory, skip it and open a picker. With
+            // the IDE layer the project opens in the file tree instead.
             if let Some((first, _)) = files_it.next_if(|(p, _)| p.is_dir()) {
-                let picker = ui::file_picker(&editor, first);
-                compositor.push(Box::new(overlaid(picker)));
+                #[cfg(feature = "steel")]
+                let picker_wanted = !crate::keymap::default::ide_enabled();
+                #[cfg(not(feature = "steel"))]
+                let picker_wanted = true;
+                if picker_wanted {
+                    let picker = ui::file_picker(&editor, first);
+                    compositor.push(Box::new(overlaid(picker)));
+                }
             }
 
             // If there are any more files specified, open them
