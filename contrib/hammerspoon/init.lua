@@ -5,7 +5,7 @@
 -- A Zellij window's title contains its session name, and `zellij action
 -- list-clients` reports the command running in each client's focused pane.
 --
--- The same goes for the IntelliJ Cmd keys Helix binds (helix-term/src/keymap/ide.toml):
+-- The same goes for the Cmd keys Helix binds (helix-term/src/keymap/ide.toml):
 -- while Helix has focus they are written into its pane as kitty-protocol
 -- escapes, which Helix reads as Cmd-<key>. Cmd+1-9 always stay with Zellij.
 -- Cmd+[ / Cmd+] go to Helix only while its bottom panel has focus, which Helix

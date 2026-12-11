@@ -1,5 +1,5 @@
-;; Problems tab: diagnostics of every open document, grouped by file, like
-;; IntelliJ's Problems tool window. Enter jumps to the problem.
+;; Problems tab: diagnostics of every open document, grouped by file. Enter
+;; jumps to the problem.
 ;;
 ;; Needs editor-document-diagnostics from the Parhelion fork (mechanical-dance/parhelion). It
 ;; is looked up when the tab first opens, not at load, so an older ph still

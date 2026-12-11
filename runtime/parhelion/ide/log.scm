@@ -1,4 +1,4 @@
-;; Git log tab, like IntelliJ's Git Log tool window: branches on the left, the
+;; Git log tab: branches on the left, the
 ;; commit graph in the middle, the selected commit's details on the right.
 ;;
 ;; Keys while the panel has focus:

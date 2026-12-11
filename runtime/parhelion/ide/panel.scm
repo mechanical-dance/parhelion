@@ -1,4 +1,4 @@
-;; Tool-window panels with tabs, like IntelliJ's: one along the bottom, one
+;; Tool-window panels with tabs: one along the bottom, one
 ;; down the right side.
 ;;
 ;; Each tab is a terminal session (a program in a pty, from the steel-term
@@ -750,7 +750,7 @@
   ;; { and } are Cmd+Shift+[ / ], which move focus on round the areas.
   (and ch (or (equal? ch #\K) (equal? ch #\t) (equal? ch #\A) (equal? ch #\{) (equal? ch #\}))))
 
-;; Ctrl+Shift+arrows: IntelliJ's Stretch tool window. Up and Left move the
+;; Ctrl+Shift+arrows stretch the focused panel. Up and Left move the
 ;; panel's edge into the editor. Returns the change in size, or #f. Caught
 ;; before a terminal tab takes the key.
 (define (resize-key ev)
@@ -843,9 +843,8 @@
   (define grabbed (and (equal? kind 0) (border-panel row col screen)))
   (define p (panel-at row col screen))
   (cond
-    ;; Dragging a border or the bottom tab bar resizes the panel, IntelliJ's
-    ;; tool window edge. Checked first: the pointer leaves the panel while it
-    ;; grows.
+    ;; Dragging a border or the bottom tab bar resizes the panel. Checked
+    ;; first: the pointer leaves the panel while it grows.
     [(and *dragging* (equal? kind 6))
      (resize-to! *dragging* row col)
      event-result/consume]
@@ -913,8 +912,8 @@
        (set-focused! #false))
      event-result/ignore]
     ;; Other Cmd keys (Hammerspoon sends them only while Helix has focus) go
-    ;; to the editor's keymap, as IntelliJ's shortcuts work from a tool
-    ;; window. Ones that act on the file move focus to the editor; push, pull
+    ;; to the editor's keymap, so the shortcuts work from a panel too. Ones
+    ;; that act on the file move focus to the editor; push, pull
     ;; and Find Action leave it here.
     [(super-key? ev)
      (unless (keeps-panel-focus? ev)

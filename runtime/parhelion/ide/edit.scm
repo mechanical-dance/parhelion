@@ -1,4 +1,4 @@
-;; IntelliJ-style line edits, formatting and view toggles.
+;; Line edits, formatting and view toggles.
 ;;
 ;;   line-duplicate      Cmd+D       copy the caret's line below it
 ;;   line-move-up/down   Alt+Shift+↑/↓  swap the caret's line with its neighbour
@@ -93,7 +93,7 @@
 ;; ---------------------------------------------------------------- line edits
 
 ;;@doc
-;; Duplicate the caret's line below it, like IntelliJ's Cmd+D
+;; Duplicate the caret's line below it (Cmd+D)
 (define (line-duplicate)
   (checkpoint!)
   (define lc (caret-line+col))
@@ -134,7 +134,7 @@
   (checkpoint!))
 
 ;;@doc
-;; Move the caret's line up one, like IntelliJ's Alt+Shift+Up
+;; Move the caret's line up one (Alt+Shift+Up)
 (define (line-move-up)
   (define lc (caret-line+col))
   (when (> (car lc) 0)
@@ -142,7 +142,7 @@
   void)
 
 ;;@doc
-;; Move the caret's line down one, like IntelliJ's Alt+Shift+Down
+;; Move the caret's line down one (Alt+Shift+Down)
 (define (line-move-down)
   (define lc (caret-line+col))
   (when (< (+ (car lc) 1) (line-count (doc-text)))

@@ -1,4 +1,4 @@
-;; IntelliJ-style caret moves for insert mode.
+;; Word and line caret moves for insert mode.
 ;;
 ;; Many terminals send Option+Left/Right as ESC b / ESC f and Cmd+Left/Right as
 ;; Ctrl-A / Ctrl-E; bind those to these commands in insert mode if yours does
@@ -11,7 +11,7 @@
 ;;   caret-line-start  to the first non-blank character, or column 0 if already there
 ;;   caret-line-end    to the end of the line
 ;;
-;; Characters fall in three classes, as in IntelliJ: word (letters, digits, _),
+;; Characters fall in three classes: word (letters, digits, _),
 ;; blank (spaces, tabs, newlines) and punctuation. A move skips blanks, then one
 ;; run of a single class.
 

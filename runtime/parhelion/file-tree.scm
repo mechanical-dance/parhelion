@@ -376,8 +376,8 @@
        [else void])
 
      (render-tree!)
-     ;; The status bar shows the project's folder name, as IntelliJ's
-     ;; Project window does. FILE-TREE stays the lookup key.
+     ;; The status bar shows the project's folder name. FILE-TREE stays
+     ;; the lookup key.
      (set-scratch-buffer-name! (file-name (file-tree-root)))))
 
   (hide-gutters!)

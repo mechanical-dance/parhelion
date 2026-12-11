@@ -1,4 +1,4 @@
-;; Git from inside Helix, IntelliJ style.
+;; Git from inside Helix.
 ;;
 ;;   git-commit      Cmd+K        open a commit buffer; saving it commits
 ;;   git-push        Cmd+Shift+K  push, setting an upstream on first push
