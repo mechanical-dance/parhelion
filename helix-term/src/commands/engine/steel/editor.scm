@@ -314,6 +314,19 @@
 ;;Counts of the document's own diagnostics by severity, as (hints info warnings errors)
 (define editor-document-diagnostic-counts helix.editor-document-diagnostic-counts)
 
+(provide editor-document-diagnostics)
+;;@doc
+;;The document's diagnostics as a list of (line col severity message source): 0-based line and
+;;column, severity 0 hint, 1 info, 2 warning, 3 error
+(define editor-document-diagnostics helix.editor-document-diagnostics)
+
+;;@doc
+;;Replace one view's gutter layout with the named gutters ("diagnostics", "line-numbers",
+;;"spacer", "diff", "code-action-hint"); '() hides them all. Config changes no longer
+;;touch that view's gutters.
+(define editor-set-view-gutters! helix.editor-set-view-gutters!)
+(provide editor-set-view-gutters!)
+
 (provide editor-document-reload)
 ;;@doc
 ;;Reload a document.

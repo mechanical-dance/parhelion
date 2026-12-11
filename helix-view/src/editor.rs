@@ -1986,7 +1986,9 @@ impl Editor {
         for (view, _) in self.tree.views_mut() {
             let doc = doc_mut!(self, &view.doc);
             view.sync_changes(doc);
-            view.gutters = config.gutters.clone();
+            if !view.gutters_pinned {
+                view.gutters = config.gutters.clone();
+            }
             view.ensure_cursor_in_view(doc, config.scrolloff)
         }
     }

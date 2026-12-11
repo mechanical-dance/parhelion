@@ -1525,6 +1525,59 @@ fn load_editor_api(engine: &mut Engine, generate_sources: bool) {
                 })
             },
         )
+        // The document's diagnostics as a list of (line col severity message source),
+        // with 0-based line and column. Severity is 0 hint, 1 info, 2 warning, 3 error.
+        .register_fn_with_ctx(
+            CTX,
+            "editor-document-diagnostics",
+            |cx: &mut Context, doc: DocumentId| -> Option<Vec<Vec<SteelVal>>> {
+                cx.editor.documents.get(&doc).map(|document| {
+                    let text = document.text().slice(..);
+                    document
+                        .diagnostics()
+                        .iter()
+                        .map(|diag| {
+                            let line = diag.line;
+                            let line_start = text.line_to_char(line.min(text.len_lines().saturating_sub(1)));
+                            let col = diag.range.start.saturating_sub(line_start);
+                            let severity = match diag.severity {
+                                Some(Severity::Hint) | None => 0,
+                                Some(Severity::Info) => 1,
+                                Some(Severity::Warning) => 2,
+                                Some(Severity::Error) => 3,
+                            };
+                            vec![
+                                SteelVal::IntV(line as isize),
+                                SteelVal::IntV(col as isize),
+                                SteelVal::IntV(severity),
+                                SteelVal::StringV(diag.message.clone().into()),
+                                SteelVal::StringV(diag.source.clone().unwrap_or_default().into()),
+                            ]
+                        })
+                        .collect()
+                })
+            },
+        )
+        // Replace one view's gutter layout, e.g. (list "diff") or '() for none. Unknown
+        // names are skipped, and config refreshes leave the view's gutters alone from
+        // then on. Returns #false when the view does not exist.
+        .register_fn_with_ctx(
+            CTX,
+            "editor-set-view-gutters!",
+            |cx: &mut Context, view_id: ViewId, names: Vec<String>| -> bool {
+                match cx.editor.tree.try_get_mut(view_id) {
+                    Some(view) => {
+                        view.gutters.layout = names
+                            .iter()
+                            .filter_map(|name| name.parse::<helix_view::editor::GutterType>().ok())
+                            .collect();
+                        view.gutters_pinned = true;
+                        true
+                    }
+                    None => false,
+                }
+            },
+        )
         .register_fn_with_ctx(
             CTX,
             "editor-document-reload",
