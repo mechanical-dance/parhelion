@@ -130,7 +130,8 @@ mkdir -p ~/.config/helix
 ln -sfn ~/code/parhelion/runtime ~/.config/helix/runtime
 ph --grammar fetch &amp;&amp; ph --grammar build</code></pre></div>
  <p>The repo pins its own Rust version, and rustup downloads it on the first build, which takes a few minutes. It installs one binary, <code>ph</code>, which accepts every Helix flag (<code>ph --help</code>).</p>
- <p>Already use Helix? Your <code>~/.config/helix</code> works as is. Point its <code>runtime</code> at Parhelion's, as above.</p>
+ <p>The <code>runtime</code> link matters: the IDE panels live there, along with the grammars. Already use Helix? Your <code>~/.config/helix</code> works as is. Point its <code>runtime</code> at Parhelion's, as above.</p>
+ <p>Optional: <a href="https://github.com/jesseduffield/lazygit">lazygit</a> for the Git panel and <a href="https://omp.sh">omp</a> for the AI Chat panel.</p>
 </div></section>
 
 <section class="band ice" id="ra"><div class="wrap">
@@ -169,6 +170,19 @@ ph .</code></pre></div>
    <tr><td><kbd>Space</kbd> <kbd>r</kbd></td><td>Rename a symbol everywhere</td></tr>
    <tr><td><kbd>]</kbd> <kbd>d</kbd> / <kbd>[</kbd> <kbd>d</kbd></td><td>Next / previous error or warning</td></tr>
    <tr><td><kbd>Space</kbd> <kbd>d</kbd> / <kbd>Space</kbd> <kbd>D</kbd></td><td>Problems in this file / the whole workspace</td></tr>
+  </tbody>
+ </table>
+ <p>The IDE panels are on the function keys, in normal and insert mode. Each key opens its panel, moves to it, or hides it. On a Mac keyboard you may need to hold fn.</p>
+ <table class="keys">
+  <thead><tr><th>Key</th><th>Panel</th></tr></thead>
+  <tbody>
+   <tr><td><kbd>F1</kbd></td><td>Project tree</td></tr>
+   <tr><td><kbd>F2</kbd></td><td>Git (lazygit)</td></tr>
+   <tr><td><kbd>Shift</kbd>+<kbd>F2</kbd></td><td>Git log</td></tr>
+   <tr><td><kbd>F3</kbd></td><td>Terminal</td></tr>
+   <tr><td><kbd>F4</kbd></td><td>Problems: errors and warnings in open files</td></tr>
+   <tr><td><kbd>F5</kbd></td><td>AI Chat (omp)</td></tr>
+   <tr><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+arrows</td><td>Make the panel bigger or smaller</td></tr>
   </tbody>
  </table>
 </div></section>
@@ -277,7 +291,7 @@ args = { pid = "{0}", initCommands = [ "command source ~/.config/lldb/rust-init"
  <ul>
   <li><a href="https://docs.helix-editor.com/">Helix documentation</a>: Parhelion's editing, keys and config work as described there.</li>
   <li><a href="https://rust-analyzer.github.io/book/configuration.html">rust-analyzer configuration</a>: every setting. Drop the <code>rust-analyzer.</code> prefix when you put one in <code>languages.toml</code>.</li>
-  <li>Parhelion's IDE panels (file tree, terminal, git, AI chat) come from a separate config that isn't part of the repo. Everything on this page works without it.</li>
+  <li>The IDE panels come with the editor. To start without them, run <code>PARHELION_IDE=0 ph</code>.</li>
  </ul>
 </div></footer>
 

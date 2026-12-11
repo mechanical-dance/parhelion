@@ -26,8 +26,8 @@ patched into it. The fork carries the editor-side changes that layer needs.
 
 **A real terminal in the editor**
 
-- Panel tabs are proper terminal sessions (a pty and a VT parser in a native
-  Steel library), so lazygit, a shell, or any TUI runs inside the editor, with
+- Panel tabs are proper terminal sessions (a pty and a VT parser built into
+  the editor), so lazygit, a shell, or any TUI runs inside the editor, with
   scrollback and bracketed paste.
 
 **AI Chat with editor tools**
@@ -58,7 +58,7 @@ patched into it. The fork carries the editor-side changes that layer needs.
 - Cmd+Shift+A Find Action, Cmd+/ comment, Cmd+D duplicate line,
   Alt+Shift+Up/Down move line, Cmd+Alt+L reformat, Cmd+S save,
   Cmd+W close, Cmd+F find, Cmd+K commit. They work in insert mode too.
-  Terminals don't pass Cmd keys, so a Hammerspoon script turns them into kitty
+  Terminals don't pass Cmd keys, so [a Hammerspoon script](./contrib/hammerspoon/init.lua) turns them into kitty
   keyboard-protocol escapes while the editor has focus.
 - Window resize commands (Ctrl-w r, then h/j/k/l).
 
@@ -75,7 +75,12 @@ That installs `ph`. It takes every Helix flag and argument unchanged
 (`ph --health`, `ph -c file`, `ph file:12:3`, and so on). Link `hx` to it if
 you want the old name: `ln -sf ph ~/.cargo/bin/hx`. Then fetch and build the
 grammars with `ph --grammar fetch && ph --grammar build`, and point
-`~/.config/helix/runtime` at this checkout's `runtime/`.
+`~/.config/helix/runtime` at this checkout's `runtime/`: the IDE layer lives
+there, as do the grammars and queries. Set `PARHELION_IDE=0` to start without
+it.
+
+The Git tab runs [lazygit](https://github.com/jesseduffield/lazygit) and the AI
+Chat tab runs [omp](https://omp.sh); install them for those tabs.
 
 ## Upstream
 

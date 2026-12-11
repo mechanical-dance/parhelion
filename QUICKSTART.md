@@ -39,8 +39,12 @@ The repo pins its own Rust version, and rustup downloads it on the first build.
 The build takes a few minutes. It installs one binary, `ph`, which accepts every
 Helix flag (`ph --help`).
 
+The `runtime` link matters: the IDE panels live there, along with the grammars.
 If you already use Helix, your `~/.config/helix` works as is. Point its
 `runtime` at Parhelion's instead, as above.
+
+Optional: [lazygit](https://github.com/jesseduffield/lazygit) for the Git panel
+and [omp](https://omp.sh) for the AI Chat panel.
 
 ## 2. Add rust-analyzer
 
@@ -101,6 +105,21 @@ Space means the space bar, pressed in normal mode (press Escape to get there).
 
 In any picker, type to filter, use the arrow keys to move, press Enter to open,
 and Escape to close.
+
+The IDE panels are on the function keys, in normal and insert mode. Each key
+opens its panel, moves to it, or hides it.
+
+| Key | Panel |
+|---|---|
+| F1 | Project tree |
+| F2 | Git (lazygit) |
+| Shift+F2 | Git log |
+| F3 | Terminal |
+| F4 | Problems: errors and warnings in open files |
+| F5 | AI Chat (omp) |
+| Ctrl+Shift+arrows | Make the panel bigger or smaller |
+
+On a Mac keyboard the function keys may need the fn key held down.
 
 ## Taming rust-analyzer on a big repo
 
@@ -234,5 +253,5 @@ while it is open, so press Escape before typing a `:` command.
 - [rust-analyzer configuration](https://rust-analyzer.github.io/book/configuration.html):
   every setting. Drop the `rust-analyzer.` prefix when you put one in
   `languages.toml`.
-- Parhelion's IDE panels (file tree, terminal, git, AI chat) come from a separate
-  config that isn't part of this repo. Everything above works without it.
+- The IDE panels come with the editor. To start without them, run
+  `PARHELION_IDE=0 ph`.
