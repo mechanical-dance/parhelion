@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Parhelion quickstart</title>
-<meta name="claude:search" content="A quickstart guide for Parhelion, a terminal code editor forked from Helix, aimed at browsing and debugging a large Rust repository. It covers installing, adding rust-analyzer, the keys for finding your way around, settings that keep rust-analyzer stable on a huge workspace, and debugging with lldb-dap. A sky-blue page opens with a drawing of a sun dog beside the sun, then copyable commands and key tables.">
+<meta name="claude:search" content="A beginner's quickstart for Parhelion, a terminal code editor forked from Helix with built-in IDE panels. It covers installing with make (which also installs language servers, linters and a debugger, and offers lazygit and omp), modes, saving and quitting, moving, selecting and editing, multiple cursors, finding your way around a codebase, the F-key panels, themes, languages, debugging, taming rust-analyzer on a huge Rust repo, and troubleshooting. A sky-blue page opens with a drawing of a sun dog beside the sun, then copyable commands and key tables.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@600;700&family=Inter:wght@400;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
@@ -46,6 +46,7 @@ nav a:hover,nav a:focus-visible{background:var(--ice)}
 section{border-bottom:1px solid var(--line)}
 section.ice{background:var(--ice)}
 .two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:clamp(16px,3vw,40px)}
+.three{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:clamp(12px,2vw,24px);max-width:880px;margin:12px 0 18px}
 .verdict{border-radius:12px;padding:20px 22px;background:var(--bg)}
 .verdict b{display:block;font-family:Outfit,Inter,sans-serif;font-size:22px;margin-bottom:4px}
 .yes b{color:var(--acc)}
@@ -60,6 +61,7 @@ th{font-size:14px;color:var(--soft)}
 kbd{font:600 13px/1 "JetBrains Mono",ui-monospace,monospace;background:var(--bg);border:1px solid var(--line);border-bottom-width:3px;border-radius:6px;padding:3px 7px;white-space:nowrap}
 .keys td:first-child{white-space:nowrap}
 .note{border-left:4px solid var(--dog);padding:4px 0 4px 16px;margin:16px 0;max-width:70ch}
+.big{font-size:18px;font-weight:600}
 .steps{list-style:none;padding:0;margin:12px 0;display:grid;gap:10px;max-width:880px;counter-reset:s}
 .steps li{counter-increment:s;display:grid;grid-template-columns:34px minmax(0,1fr);gap:12px;align-items:baseline}
 .steps li::before{content:counter(s);display:grid;place-items:center;width:30px;height:30px;border-radius:50%;background:var(--dog);color:#fff;font:700 15px Outfit,sans-serif}
@@ -74,7 +76,7 @@ footer{background:var(--sky);color:var(--ink)}
  <div class="wrap">
   <div>
    <h1>Parhelion quickstart</h1>
-   <p class="lede">A terminal editor, forked from Helix, that stays light on a Rust repo too big for other IDEs. This gets you from nothing to browsing and debugging it.</p>
+   <p class="lede">A code editor that runs in your terminal: Helix's keys, plus a project tree, Git, a terminal, a problems list and an AI chat as panels around your code. No editor experience needed.</p>
    <ul class="need" aria-label="You need">
     <li>git</li><li>a C compiler</li><li>rustup</li><li>about 10 minutes</li>
    </ul>
@@ -107,69 +109,145 @@ footer{background:var(--sky);color:var(--ink)}
 </header>
 
 <nav aria-label="Sections"><div class="scroll">
- <a href="#help">Will it help?</a><a href="#install">Install</a><a href="#ra">rust-analyzer</a><a href="#open">Open a project</a><a href="#keys">Keys</a><a href="#tame">Big repos</a><a href="#trouble">Troubleshooting</a><a href="#debug">Debugging</a><a href="#more">More</a>
+ <a href="#install">Install</a><a href="#open">Open a project</a><a href="#basics">Basics</a><a href="#code">Codebase</a><a href="#panels">Panels</a><a href="#themes">Themes</a><a href="#langs">Languages</a><a href="#debug">Debugging</a><a href="#rust">Big Rust repos</a><a href="#trouble">Troubleshooting</a><a href="#more">More</a>
 </div></nav>
 
 <main>
-<section class="band ice" id="help"><div class="wrap">
- <h2>Will it help with a repo that crashes other IDEs?</h2>
- <p>It depends on which part is crashing.</p>
- <div class="two">
-  <div class="verdict yes"><b>If the IDE itself dies: yes</b>RustRover running out of JVM heap, or VS Code's window or extension host dying. Parhelion is one native program that uses tens of megabytes, whatever the repo size.</div>
-  <div class="verdict"><b>If rust-analyzer dies: tune it</b>It's the same language server VS Code, Zed and Neovim use, so it can hit the same limits. The <a href="#tame">settings below</a> fix that. If it does die, the editor keeps running: highlighting, file and text search, and the syntax-based symbol list work without it. <code>:lsp-restart</code> brings it back.</div>
- </div>
-</div></section>
-
 <section class="band" id="install"><div class="wrap">
  <h2>Install</h2>
  <p>You need git, a C compiler (Xcode Command Line Tools on macOS, <code>build-essential</code> or similar on Linux) and <a href="https://rustup.rs">rustup</a>.</p>
  <div class="cb"><div class="cbh"><span>shell</span><button type="button">Copy</button></div><pre><code>git clone https://github.com/mechanical-dance/parhelion ~/code/parhelion
 cd ~/code/parhelion
 make</code></pre></div>
- <p>The repo pins its own Rust version, and rustup downloads it on the first build, which takes a few minutes. It installs one binary, <code>ph</code>, into <code>~/.cargo/bin</code>, which accepts every Helix flag (<code>ph --help</code>). It also links <code>~/.config/helix/runtime</code> to the checkout, where the IDE panels and grammars live.</p>
- <p>At the end, <code>make</code> tells you if <code>~/.cargo/bin</code> isn't on your PATH, or if the optional tools are missing: <a href="https://github.com/jesseduffield/lazygit">lazygit</a> for the Git panel and <a href="https://omp.sh">omp</a> for the AI Chat panel.</p>
- <p>Already use Helix? Your <code>~/.config/helix</code> works as is. If it has its own <code>runtime</code> folder, <code>make</code> leaves it alone and tells you to move it aside. To update later, run <code>make update</code> in the same folder.</p>
+ <p>The first build takes a few minutes. <code>make</code>:</p>
+ <ul>
+  <li>builds the editor, <code>ph</code>, into <code>~/.cargo/bin</code>;</li>
+  <li>links <code>~/.config/helix/runtime</code> to the checkout, where the panels, themes and syntax grammars live;</li>
+  <li>installs the language servers, linters and debugger you don't have yet, for Rust, Python, TypeScript and JavaScript, Go (if Go is installed), C and C++, Bash, YAML, JSON, HTML, CSS, TOML and Markdown;</li>
+  <li>asks before installing <a href="https://github.com/jesseduffield/lazygit">lazygit</a> (the Git panel, with Homebrew) and <a href="https://omp.sh">omp</a> (the AI Chat panel, with its own installer). Answer no and everything else still works.</li>
+ </ul>
+ <p>At the end it tells you what's left to do, such as adding <code>~/.cargo/bin</code> or <code>~/.local/bin</code> to your PATH, and lists any tool it couldn't install.</p>
+ <table>
+  <thead><tr><th>Command</th><th>What it does</th></tr></thead>
+  <tbody>
+   <tr><td><code>make update</code></td><td>Pull the latest Parhelion and reinstall</td></tr>
+   <tr><td><code>make tools</code></td><td>Install missing language servers again (after installing Node or Go, say)</td></tr>
+   <tr><td><code>make panels</code></td><td>Ask about lazygit and omp again</td></tr>
+   <tr><td><code>make uninstall</code></td><td>Remove <code>ph</code> and the runtime link</td></tr>
+  </tbody>
+ </table>
+ <p>Already use Helix? Your <code>~/.config/helix</code> works as is. If it has its own <code>runtime</code> folder, <code>make</code> leaves it alone and tells you to move it aside.</p>
 </div></section>
 
-<section class="band ice" id="ra"><div class="wrap">
- <h2>Add rust-analyzer</h2>
- <div class="cb"><div class="cbh"><span>shell</span><button type="button">Copy</button></div><pre><code>rustup component add rust-analyzer
-ph --health rust</code></pre></div>
- <p><code>--health rust</code> should show rust-analyzer as found.</p>
- <p class="note">If your project has its own <code>rust-toolchain.toml</code>, rust-analyzer must be installed for that toolchain too, or it fails with “Unknown binary 'rust-analyzer'”. Run <code>rustup component add rust-analyzer</code> inside the project, or add <code>"rust-analyzer"</code> to that file's <code>components</code>.</p>
-</div></section>
-
-<section class="band" id="open"><div class="wrap">
- <h2>Open the project</h2>
- <div class="cb"><div class="cbh"><span>shell</span><button type="button">Copy</button></div><pre><code>cd /path/to/your/repo
+<section class="band ice" id="open"><div class="wrap">
+ <h2>Open a project</h2>
+ <div class="cb"><div class="cbh"><span>shell</span><button type="button">Copy</button></div><pre><code>cd /path/to/your/project
 ph .</code></pre></div>
- <p>The first time you open a repo, Parhelion asks whether to trust it. Trusting lets the project's own <code>.helix/</code> settings load. rust-analyzer starts either way. On a big workspace indexing takes a while; the spinner in the status bar shows progress, and you can browse meanwhile.</p>
- <p>New to Helix's keys? <code>ph --tutor</code> takes about 15 minutes. Helix selects first, then acts: <kbd>w</kbd> selects a word, then <kbd>d</kbd> deletes it. <kbd>:</kbd> opens commands; <code>:w</code> saves, <code>:q</code> quits.</p>
+ <p>The project tree opens as the first tab, <code>[tree]</code>. The first time you open a folder, Parhelion asks whether to trust it: trusting lets the project's own <code>.helix/</code> settings load. Language servers start either way, and the status bar shows their progress.</p>
+ <p class="note">To learn the keys hands-on, run <code>ph --tutor</code>. It's a 15-minute interactive lesson, and the best place to start.</p>
 </div></section>
 
-<section class="band ice" id="keys"><div class="wrap">
- <h2>Find your way around</h2>
- <p>Space is the space bar in normal mode (press Escape to get there). In any picker, type to filter, use the arrow keys to move, Enter to open and Escape to close.</p>
+<section class="band" id="basics"><div class="wrap">
+ <h2>The basics</h2>
+ <h3>Modes</h3>
+ <p>The same key does different things depending on the mode, which the bottom left corner shows.</p>
+ <div class="three">
+  <div class="verdict"><b>Normal <code>NOR</code></b>Keys move, select and run commands. You start here.</div>
+  <div class="verdict"><b>Insert <code>INS</code></b>Keys type text. <kbd>i</kbd> types before the cursor, <kbd>a</kbd> after it, <kbd>o</kbd> on a new line below.</div>
+  <div class="verdict"><b>Select <code>SEL</code></b>Press <kbd>v</kbd>, and moving grows the selection.</div>
+ </div>
+ <p class="big">Escape always takes you back to normal mode. When in doubt, press it.</p>
+
+ <h3>Save and quit</h3>
+ <p>Press <kbd>:</kbd> to type a command, then Enter.</p>
+ <table class="keys">
+  <thead><tr><th>Command</th><th>What it does</th></tr></thead>
+  <tbody>
+   <tr><td><code>:w</code></td><td>Save</td></tr>
+   <tr><td><code>:q</code></td><td>Quit (refuses if there are unsaved changes)</td></tr>
+   <tr><td><code>:wq</code></td><td>Save and quit</td></tr>
+   <tr><td><code>:q!</code></td><td>Quit and throw the changes away</td></tr>
+  </tbody>
+ </table>
+
+ <h3>Move around</h3>
+ <p>The arrow keys, Page Up and Page Down, and the mouse (click and scroll) all work. Once you're comfortable, these keep your hands on the keyboard:</p>
+ <table class="keys">
+  <thead><tr><th>Keys</th><th>Move</th></tr></thead>
+  <tbody>
+   <tr><td><kbd>h</kbd> <kbd>j</kbd> <kbd>k</kbd> <kbd>l</kbd></td><td>Left, down, up, right</td></tr>
+   <tr><td><kbd>w</kbd> / <kbd>b</kbd> / <kbd>e</kbd></td><td>Next word, back a word, end of the word</td></tr>
+   <tr><td><kbd>g</kbd> <kbd>g</kbd> / <kbd>g</kbd> <kbd>e</kbd></td><td>Top / bottom of the file</td></tr>
+   <tr><td><kbd>g</kbd> <kbd>h</kbd> / <kbd>g</kbd> <kbd>l</kbd></td><td>Start / end of the line</td></tr>
+   <tr><td><kbd>Ctrl-d</kbd> / <kbd>Ctrl-u</kbd></td><td>Half a page down / up</td></tr>
+   <tr><td><kbd>g</kbd> <kbd>w</kbd></td><td>Labels appear on every word: type one to jump there</td></tr>
+  </tbody>
+ </table>
+
+ <h3>Select, then act</h3>
+ <p>You select first, then say what to do with it: <kbd>w</kbd> selects to the next word, then <kbd>d</kbd> deletes it. <kbd>x</kbd> selects the line, then <kbd>d</kbd> deletes the line.</p>
+ <table class="keys">
+  <thead><tr><th>Keys</th><th>What it does</th></tr></thead>
+  <tbody>
+   <tr><td><kbd>x</kbd></td><td>Select the line (press again to add the next one)</td></tr>
+   <tr><td><kbd>%</kbd></td><td>Select the whole file</td></tr>
+   <tr><td><kbd>d</kbd></td><td>Delete the selection</td></tr>
+   <tr><td><kbd>c</kbd></td><td>Delete the selection and type in its place</td></tr>
+   <tr><td><kbd>y</kbd> / <kbd>p</kbd></td><td>Copy / paste after (<kbd>P</kbd> pastes before)</td></tr>
+   <tr><td><kbd>Space</kbd> <kbd>y</kbd> / <kbd>Space</kbd> <kbd>p</kbd></td><td>Copy to / paste from the system clipboard</td></tr>
+   <tr><td><kbd>u</kbd> / <kbd>U</kbd></td><td>Undo / redo</td></tr>
+   <tr><td><kbd>/</kbd> then <kbd>n</kbd> / <kbd>N</kbd></td><td>Search the file, then next / previous match</td></tr>
+   <tr><td><kbd>*</kbd></td><td>Search for what's selected</td></tr>
+  </tbody>
+ </table>
+
+ <h3>Many cursors at once</h3>
+ <table class="keys">
+  <thead><tr><th>Keys</th><th>What it does</th></tr></thead>
+  <tbody>
+   <tr><td><kbd>C</kbd></td><td>Add a cursor on the line below</td></tr>
+   <tr><td><kbd>s</kbd></td><td>Type a pattern: every match inside the selection gets a cursor</td></tr>
+   <tr><td><kbd>,</kbd></td><td>Back to one cursor</td></tr>
+  </tbody>
+ </table>
+ <p>For example, select a few lines with <kbd>x</kbd> <kbd>x</kbd> <kbd>x</kbd>, press <kbd>s</kbd>, type a word and Enter, then <kbd>c</kbd> to change every match at once.</p>
+
+ <h3>Menus that show you the keys</h3>
+ <p>Press <kbd>Space</kbd>, <kbd>g</kbd>, <kbd>m</kbd>, <kbd>[</kbd> or <kbd>]</kbd> in normal mode and a menu pops up listing what comes next. You don't have to memorise them: press the first key and read.</p>
+ <ul>
+  <li><kbd>Space</kbd>: files, search, symbols, problems, code actions, clipboard, debugging</li>
+  <li><kbd>g</kbd>: go to (definition, references, top, bottom, line start and end)</li>
+  <li><kbd>m</kbd>: matching brackets and surrounding text (<kbd>m</kbd> <kbd>s</kbd> <kbd>(</kbd> wraps the selection in parentheses)</li>
+  <li><kbd>[</kbd> and <kbd>]</kbd>: previous and next (error, function, change)</li>
+ </ul>
+</div></section>
+
+<section class="band ice" id="code"><div class="wrap">
+ <h2>Find your way around a codebase</h2>
  <table class="keys">
   <thead><tr><th>Keys</th><th>What it does</th></tr></thead>
   <tbody>
    <tr><td><kbd>Space</kbd> <kbd>f</kbd></td><td>Find a file by name</td></tr>
-   <tr><td><kbd>Space</kbd> <kbd>/</kbd></td><td>Search text across the repo</td></tr>
-   <tr><td><kbd>Space</kbd> <kbd>s</kbd></td><td>Symbols in this file</td></tr>
-   <tr><td><kbd>Space</kbd> <kbd>S</kbd></td><td>Symbols across the workspace</td></tr>
+   <tr><td><kbd>Space</kbd> <kbd>/</kbd></td><td>Search text across the project</td></tr>
+   <tr><td><kbd>Space</kbd> <kbd>b</kbd></td><td>Switch between open files</td></tr>
+   <tr><td><kbd>Space</kbd> <kbd>s</kbd> / <kbd>Space</kbd> <kbd>S</kbd></td><td>Symbols in this file / the whole project</td></tr>
    <tr><td><kbd>g</kbd> <kbd>d</kbd></td><td>Go to definition</td></tr>
    <tr><td><kbd>g</kbd> <kbd>r</kbd></td><td>Find references</td></tr>
-   <tr><td><kbd>g</kbd> <kbd>i</kbd></td><td>Go to implementations</td></tr>
-   <tr><td><kbd>g</kbd> <kbd>y</kbd></td><td>Go to type definition</td></tr>
+   <tr><td><kbd>g</kbd> <kbd>i</kbd> / <kbd>g</kbd> <kbd>y</kbd></td><td>Go to implementation / type definition</td></tr>
    <tr><td><kbd>Ctrl-o</kbd> / <kbd>Ctrl-i</kbd></td><td>Jump back / forward</td></tr>
-   <tr><td><kbd>Space</kbd> <kbd>k</kbd></td><td>Type and docs under the cursor</td></tr>
+   <tr><td><kbd>Space</kbd> <kbd>k</kbd></td><td>Show the type and docs under the cursor</td></tr>
    <tr><td><kbd>Space</kbd> <kbd>a</kbd></td><td>Code actions (quick fixes, imports)</td></tr>
    <tr><td><kbd>Space</kbd> <kbd>r</kbd></td><td>Rename a symbol everywhere</td></tr>
    <tr><td><kbd>]</kbd> <kbd>d</kbd> / <kbd>[</kbd> <kbd>d</kbd></td><td>Next / previous error or warning</td></tr>
-   <tr><td><kbd>Space</kbd> <kbd>d</kbd> / <kbd>Space</kbd> <kbd>D</kbd></td><td>Problems in this file / the whole workspace</td></tr>
+   <tr><td><kbd>Space</kbd> <kbd>d</kbd> / <kbd>Space</kbd> <kbd>D</kbd></td><td>Problems in this file / the whole project</td></tr>
   </tbody>
  </table>
- <p>The IDE panels are on the function keys, in normal and insert mode. Each key opens its panel, moves to it, or hides it. On a Mac keyboard you may need to hold fn.</p>
+ <p>In any picker (the pop-up lists), type to filter, use the arrow keys to move, press Enter to open and Escape to close.</p>
+</div></section>
+
+<section class="band" id="panels"><div class="wrap">
+ <h2>The panels</h2>
+ <p>The panels are on the function keys, in normal and insert mode. On a Mac keyboard you may need to hold fn.</p>
  <table class="keys">
   <thead><tr><th>Key</th><th>Panel</th></tr></thead>
   <tbody>
@@ -179,13 +257,54 @@ ph .</code></pre></div>
    <tr><td><kbd>F3</kbd></td><td>Terminal</td></tr>
    <tr><td><kbd>F4</kbd></td><td>Problems: errors and warnings in open files</td></tr>
    <tr><td><kbd>F5</kbd></td><td>AI Chat (omp)</td></tr>
-   <tr><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+arrows</td><td>Make the panel bigger or smaller</td></tr>
+   <tr><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+arrows</td><td>Make the focused panel bigger or smaller</td></tr>
   </tbody>
  </table>
+ <p class="note">A function key opens its panel and moves you into it. While a panel has focus, every key goes to the program inside it, Escape included. To get back to your code, <strong>press the same function key again</strong> (it hides the panel) or <strong>click in the editor</strong>. Drag a panel's border to resize it.</p>
+ <p>In the tree, Enter opens a file or opens and closes a folder, <kbd>n</kbd> then <kbd>f</kbd> makes a new file, and <kbd>r</kbd> renames.</p>
+ <p><strong>Find Action:</strong> <code>:ide-actions</code> lists every Parhelion command with its key.</p>
+ <p><strong>Cmd keys on macOS</strong> (Cmd+S save, Cmd+/ comment, Cmd+D duplicate the line, Cmd+Shift+A Find Action and so on) need a terminal that passes Cmd to programs, such as kitty or Ghostty, or the <a href="https://github.com/mechanical-dance/parhelion/blob/main/contrib/hammerspoon/init.lua">Hammerspoon script</a> in the repo. Each also has a <kbd>:</kbd> command, so you never need them.</p>
 </div></section>
 
-<section class="band" id="tame"><div class="wrap">
- <h2>Taming rust-analyzer on a big repo</h2>
+<section class="band ice" id="themes"><div class="wrap">
+ <h2>Themes</h2>
+ <p>Parhelion starts with its own <code>parhelion</code> theme, and 215 others come with it. Type <code>:theme </code>, then press Tab to go through them: each one previews as you land on it. Enter keeps it until you quit.</p>
+ <p>To keep one for good, put it in <code>~/.config/helix/config.toml</code>:</p>
+ <div class="cb"><div class="cbh"><span>~/.config/helix/config.toml</span><button type="button">Copy</button></div><pre><code>theme = "catppuccin_mocha"</code></pre></div>
+</div></section>
+
+<section class="band" id="langs"><div class="wrap">
+ <h2>Languages</h2>
+ <p><code>make</code> installs language servers for the common languages. To see what Parhelion finds for a language, and what's missing:</p>
+ <div class="cb"><div class="cbh"><span>shell</span><button type="button">Copy</button></div><pre><code>ph --health rust
+ph --health python</code></pre></div>
+ <p>If something shows as missing, install what <code>make</code> said it needs (Node.js for the TypeScript and web servers, Go for gopls), then run <code>make tools</code>.</p>
+</div></section>
+
+<section class="band ice" id="debug"><div class="wrap">
+ <h2>Debugging</h2>
+ <p><code>make</code> sets up <code>lldb-dap</code> for Rust, C and C++, along with Rust's own formatters, so a <code>Vec</code> or <code>String</code> shows its contents rather than raw pointers.</p>
+ <ol class="steps">
+  <li><span>Build your program (for Rust, <code>cargo build</code>).</span></li>
+  <li><span>Move to a line and press <kbd>Space</kbd> <kbd>G</kbd> <kbd>b</kbd> to set a breakpoint.</span></li>
+  <li><span>Launch it: <code>:debug-start binary target/debug/&lt;your-binary&gt;</code></span></li>
+  <li><span>When it stops, press <kbd>Space</kbd> <kbd>G</kbd> <kbd>v</kbd> to see the variables, or run <code>:debug-eval &lt;expression&gt;</code>.</span></li>
+  <li><span>Press <kbd>Space</kbd> <kbd>G</kbd>, then <kbd>c</kbd> to continue, <kbd>n</kbd> to step over, <kbd>i</kbd> to step in, <kbd>o</kbd> to step out, or <kbd>t</kbd> to end the session.</span></li>
+ </ol>
+ <p class="note">The <kbd>Space</kbd> <kbd>G</kbd> menu stays open until you press Escape, so press Escape before typing a <kbd>:</kbd> command.</p>
+ <p>Changed Rust versions? Run <code>make tools</code> again to point the formatters at the new one.</p>
+</div></section>
+
+<section class="band" id="rust"><div class="wrap">
+ <h2>A big Rust repo</h2>
+ <h3>Will it help with a repo that crashes other IDEs?</h3>
+ <p>It depends on which part is crashing.</p>
+ <div class="two">
+  <div class="verdict yes" style="background:var(--ice)"><b>If the IDE itself dies: yes</b>RustRover running out of JVM heap, or VS Code's window or extension host dying. Parhelion is one native program that uses tens of megabytes, whatever the repo size.</div>
+  <div class="verdict" style="background:var(--ice)"><b>If rust-analyzer dies: tune it</b>It's the same language server VS Code, Zed and Neovim use, so it can hit the same limits. The settings below fix that. If it does die, the editor keeps running: highlighting, file and text search, and the syntax-based symbol list work without it. <code>:lsp-restart</code> brings it back.</div>
+ </div>
+ <p class="note">If your project has its own <code>rust-toolchain.toml</code>, rust-analyzer must be installed for that toolchain too, or it fails with “Unknown binary 'rust-analyzer'”. Run <code>rustup component add rust-analyzer</code> inside the project.</p>
+ <h3>Taming rust-analyzer</h3>
  <p>Put settings for one repo in <code>.helix/languages.toml</code> at its root, then run <code>:workspace-trust</code> once and <code>:lsp-restart</code>. To apply them everywhere, use <code>~/.config/helix/languages.toml</code> instead.</p>
  <h3>Start with these</h3>
  <div class="cb"><div class="cbh"><span>.helix/languages.toml</span><button type="button">Copy</button></div><pre><code>[language-server.rust-analyzer.config]
@@ -221,65 +340,14 @@ procMacro.ignored = { some_crate = ["HeavyDerive"] }</code></pre></div>
  <table>
   <thead><tr><th>Command</th><th>Use</th></tr></thead>
   <tbody>
-   <tr><td><code>:lsp-restart</code></td><td>Restart rust-analyzer after a crash or a settings change</td></tr>
+   <tr><td><code>:lsp-restart</code></td><td>Restart the language server after a crash or a settings change</td></tr>
    <tr><td><code>:lsp-stop</code></td><td>Stop it, and keep editing without it</td></tr>
-   <tr><td><code>:log-open</code></td><td>Open the editor's log, with rust-analyzer's errors</td></tr>
+   <tr><td><code>:log-open</code></td><td>Open the editor's log, with the language server's errors</td></tr>
    <tr><td><code>ph -v .</code></td><td>Start with more detail in the log (<code>-vv</code> for even more)</td></tr>
-   <tr><td><code>ph --health rust</code></td><td>Check which binaries Parhelion finds</td></tr>
+   <tr><td><code>ph --health &lt;language&gt;</code></td><td>Check which tools Parhelion finds</td></tr>
   </tbody>
  </table>
  <p>The log lives at <code>~/.cache/helix/helix.log</code>.</p>
-</div></section>
-
-<section class="band" id="debug"><div class="wrap">
- <h2>Debugging (optional)</h2>
- <p>Parhelion speaks the Debug Adapter Protocol and uses <code>lldb-dap</code> for Rust.</p>
- <div class="two">
-  <div>
-   <h3>macOS</h3>
-   <p>It comes with the Xcode Command Line Tools, but isn't on your PATH:</p>
-   <div class="cb"><div class="cbh"><span>shell</span><button type="button">Copy</button></div><pre><code>mkdir -p ~/.local/bin &amp;&amp; ln -sfn "$(xcrun -f lldb-dap)" ~/.local/bin/lldb-dap</code></pre></div>
-   <p>Make sure <code>~/.local/bin</code> is on your PATH.</p>
-  </div>
-  <div>
-   <h3>Linux</h3>
-   <p>Install your distribution's LLDB package, version 18 or newer. If the binary is named with a version, like <code>lldb-dap-18</code>, link it as <code>lldb-dap</code> somewhere on your PATH.</p>
-  </div>
- </div>
- <p><code>ph --health rust</code> should now show the debug adapter as found.</p>
- <h3>Show Rust values readably</h3>
- <p>Without this, a <code>Vec</code> or <code>String</code> shows up as raw pointers. Write a small init file that loads Rust's own LLDB formatters:</p>
- <div class="cb"><div class="cbh"><span>shell</span><button type="button">Copy</button></div><pre><code>mkdir -p ~/.config/lldb
-echo "command script import \"$(rustc --print sysroot)/lib/rustlib/etc/lldb_lookup.py\"" &gt; ~/.config/lldb/rust-init</code></pre></div>
- <p>Then add this to <code>~/.config/helix/languages.toml</code>. Rerun the <code>echo</code> line whenever you change Rust versions.</p>
- <div class="cb"><div class="cbh"><span>~/.config/helix/languages.toml</span><button type="button">Copy</button></div><pre><code>[[language]]
-name = "rust"
-
-[language.debugger]
-name = "lldb-dap"
-transport = "stdio"
-command = "lldb-dap"
-
-[[language.debugger.templates]]
-name = "binary"
-request = "launch"
-completion = [ { name = "binary", completion = "filename" } ]
-args = { program = "{0}", initCommands = [ "command source ~/.config/lldb/rust-init" ] }
-
-[[language.debugger.templates]]
-name = "attach"
-request = "attach"
-completion = [ "pid" ]
-args = { pid = "{0}", initCommands = [ "command source ~/.config/lldb/rust-init" ] }</code></pre></div>
- <h3>Use it</h3>
- <ol class="steps">
-  <li><span>Build the binary: <code>cargo build</code></span></li>
-  <li><span>Move to a line and press <kbd>Space</kbd> <kbd>G</kbd> <kbd>b</kbd> to set a breakpoint.</span></li>
-  <li><span>Launch it: <code>:debug-start binary target/debug/&lt;your-binary&gt;</code></span></li>
-  <li><span>When it stops, press <kbd>Space</kbd> <kbd>G</kbd> <kbd>v</kbd> to see the variables, or run <code>:debug-eval &lt;expression&gt;</code>.</span></li>
-  <li><span>Press <kbd>Space</kbd> <kbd>G</kbd>, then <kbd>c</kbd> to continue, <kbd>n</kbd> to step over, <kbd>i</kbd> to step in, <kbd>o</kbd> to step out, or <kbd>t</kbd> to end the session.</span></li>
- </ol>
- <p class="note">The <kbd>Space</kbd> <kbd>G</kbd> menu stays open until you press Escape, and ignores other keys while it's open. Press Escape before typing a <kbd>:</kbd> command.</p>
 </div></section>
 </main>
 
@@ -288,7 +356,7 @@ args = { pid = "{0}", initCommands = [ "command source ~/.config/lldb/rust-init"
  <ul>
   <li><a href="https://docs.helix-editor.com/">Helix documentation</a>: Parhelion's editing, keys and config work as described there.</li>
   <li><a href="https://rust-analyzer.github.io/book/configuration.html">rust-analyzer configuration</a>: every setting. Drop the <code>rust-analyzer.</code> prefix when you put one in <code>languages.toml</code>.</li>
-  <li>The IDE panels come with the editor. To start without them, run <code>PARHELION_IDE=0 ph</code>.</li>
+  <li>To start without the panels, run <code>PARHELION_IDE=0 ph</code>.</li>
  </ul>
 </div></footer>
 

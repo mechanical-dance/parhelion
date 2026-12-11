@@ -64,7 +64,8 @@ patched into it. The fork carries the editor-side changes that layer needs.
 
 ## Building
 
-New here? [QUICKSTART.md](./QUICKSTART.md) (also as [HTML](./QUICKSTART.html)) covers install, rust-analyzer on a large repo, and debugging.
+New here? [QUICKSTART.md](./QUICKSTART.md) (also as [HTML](./QUICKSTART.html)) covers install, the editing basics, the panels, themes, debugging and
+rust-analyzer on a large repo. No editor experience needed.
 
 
 From the repo root, run:
@@ -75,7 +76,9 @@ make
 
 That builds and installs `ph` into `~/.cargo/bin` and links
 `~/.config/helix/runtime` to this checkout's `runtime/`, where the IDE layer,
-grammars and queries live. It also fetches and builds the grammars. It tells you
+grammars and queries live. It also fetches and builds the grammars, installs
+the language servers, linters and debugger you're missing (`make tools` on its
+own), and asks before installing lazygit and omp (`make panels`). It tells you
 if `~/.cargo/bin` is not on your PATH. `make update` pulls and rebuilds;
 `make uninstall` removes `ph` and the link.
 
@@ -84,7 +87,7 @@ if `~/.cargo/bin` is not on your PATH. `make update` pulls and rebuilds;
 `ln -sf ph ~/.cargo/bin/hx`. Set `PARHELION_IDE=0` to start without the IDE.
 
 The Git tab runs [lazygit](https://github.com/jesseduffield/lazygit) and the AI
-Chat tab runs [omp](https://omp.sh); install them for those tabs.
+Chat tab runs [omp](https://omp.sh); everything else works without them.
 
 ## Upstream
 

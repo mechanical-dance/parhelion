@@ -2,24 +2,14 @@
 
 (Also as a web page: [QUICKSTART.html](./QUICKSTART.html).)
 
-Parhelion is a fork of the [Helix](https://helix-editor.com) editor. It runs in a
-terminal, edits with Helix's keys, and gets Rust smarts (go to definition,
-references, rename, diagnostics) from rust-analyzer. This guide gets you from
-nothing to browsing and debugging a large Rust repository.
+Parhelion is a code editor that runs in your terminal. It is a fork of
+[Helix](https://helix-editor.com): it edits with Helix's keys and adds a project
+tree, Git, a terminal, a problems list and an AI chat as panels around the
+editor. It understands your code (go to definition, find references, rename,
+errors as you type) through language servers, which `make` installs for you.
 
-## Will it help with a repo that crashes other IDEs?
-
-It depends on what is crashing.
-
-- **The IDE itself** (RustRover's JVM running out of heap, VS Code's window or
-  extension host dying): Parhelion avoids this. The editor is one native
-  program that uses tens of megabytes, whatever the repo size.
-- **rust-analyzer** (the language server VS Code, Zed and Neovim also use):
-  Parhelion runs the same server, so it can hit the same limits. The settings in
-  [Taming rust-analyzer](#taming-rust-analyzer-on-a-big-repo) are what fix that.
-  If the server does die, the editor keeps running: highlighting, file search,
-  text search and the syntax-based symbol list all work without it, and
-  `:lsp-restart` brings it back.
+You don't need to have used a terminal editor before. This guide covers
+installing, the keys you need on day one, and where to go next.
 
 ## 1. Install
 
@@ -32,81 +22,148 @@ cd ~/code/parhelion
 make
 ```
 
-The repo pins its own Rust version, and rustup downloads it on the first build.
-The build takes a few minutes. It installs one binary, `ph`, into
-`~/.cargo/bin`, which accepts every Helix flag (`ph --help`). It also links
-`~/.config/helix/runtime` to the checkout, where the IDE panels and grammars
-live. At the end, `make` tells you if `~/.cargo/bin` isn't on your PATH, or if
-the optional tools are missing: [lazygit](https://github.com/jesseduffield/lazygit)
-for the Git panel and [omp](https://omp.sh) for the AI Chat panel.
+The first build takes a few minutes. `make`:
 
-If you already use Helix, your `~/.config/helix` works as is. If it has its own
+- builds the editor, `ph`, into `~/.cargo/bin`;
+- links `~/.config/helix/runtime` to the checkout, where the panels, themes and
+  syntax grammars live;
+- installs the language servers, linters and debugger you don't have yet, for
+  Rust, Python, TypeScript and JavaScript, Go (if Go is installed), C and C++,
+  Bash, YAML, JSON, HTML, CSS, TOML and Markdown;
+- asks before installing [lazygit](https://github.com/jesseduffield/lazygit)
+  (the Git panel, with Homebrew) and [omp](https://omp.sh) (the AI Chat panel,
+  with its own installer). Answer no and everything else still works.
+
+At the end it tells you what's left to do, such as adding `~/.cargo/bin` or
+`~/.local/bin` to your PATH, and lists any tool it couldn't install.
+
+| Command | What it does |
+|---|---|
+| `make update` | Pull the latest Parhelion and reinstall |
+| `make tools` | Install missing language servers again (after installing Node or Go, say) |
+| `make panels` | Ask about lazygit and omp again |
+| `make uninstall` | Remove `ph` and the runtime link |
+
+Already use Helix? Your `~/.config/helix` works as is. If it has its own
 `runtime` folder, `make` leaves it alone and tells you to move it aside.
 
-To update later, run `make update` in the same folder.
-
-## 2. Add rust-analyzer
+## 2. Open a project
 
 ```sh
-rustup component add rust-analyzer
-ph --health rust
-```
-
-`--health rust` should show rust-analyzer as found.
-
-If your project has its own `rust-toolchain.toml`, rust-analyzer has to be
-installed for that toolchain too, or it fails with "Unknown binary
-'rust-analyzer'". Run this inside the project:
-
-```sh
-rustup component add rust-analyzer
-```
-
-rustup picks the project's toolchain from there. You can also add
-`"rust-analyzer"` to the `components` list in that file.
-
-## 3. Open the project
-
-```sh
-cd /path/to/your/repo
+cd /path/to/your/project
 ph .
 ```
 
-The first time you open a repo, Parhelion asks whether to trust it. Trusting
-allows the project's own `.helix/` settings to load. rust-analyzer starts either
-way. On a big workspace, indexing takes a while, and the spinner in the status
-bar shows progress. You can browse in the meantime.
+The project tree opens as the first tab, `[tree]`. The first time you open a
+folder, Parhelion asks whether to trust it: trusting lets the project's own
+`.helix/` settings load. Language servers start either way, and the status bar
+shows their progress.
 
-New to Helix's keys? Run `ph --tutor` (about 15 minutes). Helix selects first,
-then acts: `w` selects a word, then `d` deletes it. Press `:` for commands,
-`:w` to save, and `:q` to quit.
+To learn the keys hands-on, run `ph --tutor`. It's a 15-minute interactive
+lesson, and the best place to start.
 
-## 4. Find your way around
+## 3. The basics
 
-Space means the space bar, pressed in normal mode (press Escape to get there).
+### Modes
+
+The same key does different things depending on the mode, which the bottom
+left corner shows.
+
+- **Normal** (`NOR`): keys move, select and run commands. You start here.
+- **Insert** (`INS`): keys type text. Press `i` to type before the cursor, `a`
+  after it, `o` on a new line below.
+- **Select** (`SEL`): press `v`, and moving grows the selection.
+
+**Escape always takes you back to normal mode.** When in doubt, press it.
+
+### Save and quit
+
+Press `:` to type a command, then Enter.
+
+| Command | What it does |
+|---|---|
+| `:w` | Save |
+| `:q` | Quit (refuses if there are unsaved changes) |
+| `:wq` | Save and quit |
+| `:q!` | Quit and throw the changes away |
+
+### Move around
+
+The arrow keys, Page Up and Page Down, and the mouse (click and scroll) all
+work. Once you're comfortable, these keep your hands on the keyboard:
+
+| Keys | Move |
+|---|---|
+| h j k l | Left, down, up, right |
+| w / b / e | Next word, back a word, end of the word |
+| g g / g e | Top / bottom of the file |
+| g h / g l | Start / end of the line |
+| Ctrl-d / Ctrl-u | Half a page down / up |
+| g w | Labels appear on every word: type one to jump there |
+
+### Select, then act
+
+You select first, then say what to do with it: `w` selects to the next word,
+then `d` deletes it. `x` selects the line, then `d` deletes the line.
+
+| Keys | What it does |
+|---|---|
+| x | Select the line (press again to add the next one) |
+| % | Select the whole file |
+| d | Delete the selection |
+| c | Delete the selection and type in its place |
+| y / p | Copy / paste after (P pastes before) |
+| Space y / Space p | Copy to / paste from the system clipboard |
+| u / U | Undo / redo |
+| / then n / N | Search the file, then next / previous match |
+| * | Search for what's selected |
+
+### Many cursors at once
+
+| Keys | What it does |
+|---|---|
+| C | Add a cursor on the line below |
+| s | Type a pattern: every match inside the selection gets a cursor |
+| , | Back to one cursor |
+
+For example, select a few lines with `x x x`, press `s`, type a word and
+Enter, then `c` to change every match at once.
+
+### Menus that show you the keys
+
+Press Space, `g`, `m`, `[` or `]` in normal mode and a menu pops up listing
+what comes next. You don't have to memorise them: press the first key and read.
+
+- **Space**: files, search, symbols, problems, code actions, clipboard, debugging
+- **g**: go to (definition, references, top, bottom, line start and end)
+- **m**: matching brackets and surrounding text (`m s (` wraps the selection in parentheses)
+- **[ and ]**: previous and next (error, function, change)
+
+## 4. Find your way around a codebase
 
 | Keys | What it does |
 |---|---|
 | Space f | Find a file by name |
-| Space / | Search text across the repo (ripgrep-style) |
-| Space s | Symbols in this file |
-| Space S | Symbols across the workspace |
+| Space / | Search text across the project |
+| Space b | Switch between open files |
+| Space s / Space S | Symbols in this file / the whole project |
 | g d | Go to definition |
 | g r | Find references |
-| g i | Go to implementations |
-| g y | Go to type definition |
+| g i / g y | Go to implementation / type definition |
 | Ctrl-o / Ctrl-i | Jump back / forward |
-| Space k | Show type and docs under the cursor |
+| Space k | Show the type and docs under the cursor |
 | Space a | Code actions (quick fixes, imports) |
 | Space r | Rename a symbol everywhere |
 | ] d / [ d | Next / previous error or warning |
-| Space d / Space D | Problems in this file / the whole workspace |
+| Space d / Space D | Problems in this file / the whole project |
 
-In any picker, type to filter, use the arrow keys to move, press Enter to open,
-and Escape to close.
+In any picker (the pop-up lists), type to filter, use the arrow keys to move,
+press Enter to open and Escape to close.
 
-The IDE panels are on the function keys, in normal and insert mode. Each key
-opens its panel, moves to it, or hides it.
+## 5. The panels
+
+The panels are on the function keys, in normal and insert mode. On a Mac
+keyboard you may need to hold fn.
 
 | Key | Panel |
 |---|---|
@@ -116,11 +173,87 @@ opens its panel, moves to it, or hides it.
 | F3 | Terminal |
 | F4 | Problems: errors and warnings in open files |
 | F5 | AI Chat (omp) |
-| Ctrl+Shift+arrows | Make the panel bigger or smaller |
+| Ctrl+Shift+arrows | Make the focused panel bigger or smaller |
 
-On a Mac keyboard the function keys may need the fn key held down.
+A function key opens its panel and moves you into it. While a panel has focus,
+every key goes to the program inside it, Escape included. To get back to your
+code, **press the same function key again** (it hides the panel) or **click in
+the editor**. Drag a panel's border to resize it.
 
-## Taming rust-analyzer on a big repo
+In the tree, Enter opens a file or opens and closes a folder, `n` then `f`
+makes a new file, and `r` renames.
+
+**Find Action:** `:ide-actions` lists every Parhelion command with its key.
+
+**Cmd keys on macOS** (Cmd+S save, Cmd+/ comment, Cmd+D duplicate the line,
+Cmd+Shift+A Find Action and so on) need a terminal that passes Cmd to programs,
+such as kitty or Ghostty, or the [Hammerspoon script](./contrib/hammerspoon/init.lua)
+in this repo. Each also has a `:` command, so you never need them.
+
+## 6. Themes
+
+Parhelion starts with its own `parhelion` theme, and 215 others come with it.
+Type `:theme `, then press Tab to go through them: each one previews as you
+land on it. Enter keeps it until you quit.
+
+To keep one for good, put it in `~/.config/helix/config.toml`:
+
+```toml
+theme = "catppuccin_mocha"
+```
+
+## 7. Languages
+
+`make` installs language servers for the common languages. To see what
+Parhelion finds for a language, and what's missing:
+
+```sh
+ph --health rust
+ph --health python
+```
+
+If something shows as missing, install what `make` said it needs (Node.js for
+the TypeScript and web servers, Go for gopls), then run `make tools`.
+
+## 8. Debugging
+
+`make` sets up `lldb-dap` for Rust, C and C++, along with Rust's own
+formatters, so a `Vec` or `String` shows its contents rather than raw pointers.
+
+1. Build your program (for Rust, `cargo build`).
+2. Move to a line and press Space G b to set a breakpoint.
+3. `:debug-start binary target/debug/<your-binary>`
+4. When it stops, press Space G v to see the variables, or run
+   `:debug-eval <expression>`.
+5. Space G then c continues, n steps over, i steps in, o steps out, and t ends
+   the session.
+
+The Space G menu stays open until you press Escape, so press Escape before
+typing a `:` command.
+
+Changed Rust versions? Run `make tools` again to point the formatters at the
+new one.
+
+## A big Rust repo
+
+### Will it help with a repo that crashes other IDEs?
+
+It depends on what is crashing.
+
+- **The IDE itself** (RustRover's JVM running out of heap, VS Code's window or
+  extension host dying): Parhelion avoids this. The editor is one native
+  program that uses tens of megabytes, whatever the repo size.
+- **rust-analyzer** (the language server VS Code, Zed and Neovim also use):
+  Parhelion runs the same server, so it can hit the same limits. The settings
+  below fix that. If the server does die, the editor keeps running:
+  highlighting, file search, text search and the syntax-based symbol list all
+  work without it, and `:lsp-restart` brings it back.
+
+If your project has its own `rust-toolchain.toml`, rust-analyzer has to be
+installed for that toolchain too, or it fails with "Unknown binary
+'rust-analyzer'". Run `rustup component add rust-analyzer` inside the project.
+
+### Taming rust-analyzer
 
 Put settings for one repo in `.helix/languages.toml` at its root, then run
 `:workspace-trust` once and `:lsp-restart`. To apply them everywhere, put the
@@ -168,82 +301,17 @@ Turning off proc macros (`procMacro.enable = false`) also cuts memory a lot,
 but anything they generate (serde derives, async-trait and so on) becomes
 invisible to completion and go to definition. Use it as a last resort.
 
-### When something goes wrong
+## When something goes wrong
 
 | Command | Use |
 |---|---|
-| `:lsp-restart` | Restart rust-analyzer after a crash or a settings change |
+| `:lsp-restart` | Restart the language server after a crash or a settings change |
 | `:lsp-stop` | Stop it, and keep editing without it |
-| `:log-open` | Open the editor's log, with rust-analyzer's errors |
+| `:log-open` | Open the editor's log, with the language server's errors |
 | `ph -v .` | Start with more detail in the log (`-vv` for even more) |
-| `ph --health rust` | Check which binaries Parhelion finds |
+| `ph --health <language>` | Check which tools Parhelion finds |
 
 The log lives at `~/.cache/helix/helix.log`.
-
-## 5. Debugging (optional)
-
-Parhelion speaks the Debug Adapter Protocol and uses `lldb-dap` for Rust.
-
-**macOS** (it comes with the Xcode Command Line Tools, but not on your PATH):
-
-```sh
-mkdir -p ~/.local/bin && ln -sfn "$(xcrun -f lldb-dap)" ~/.local/bin/lldb-dap
-```
-
-Make sure `~/.local/bin` is on your PATH.
-
-**Linux:** install your distribution's LLDB package (version 18 or newer). If
-the binary is named with a version, like `lldb-dap-18`, link it as `lldb-dap`
-somewhere on your PATH.
-
-`ph --health rust` should now show the debug adapter as found.
-
-**Show Rust values readably.** Without this, a `Vec` or `String` shows up as raw
-pointers. Write a small init file that loads Rust's own LLDB formatters:
-
-```sh
-mkdir -p ~/.config/lldb
-echo "command script import \"$(rustc --print sysroot)/lib/rustlib/etc/lldb_lookup.py\"" > ~/.config/lldb/rust-init
-```
-
-Then add this to `~/.config/helix/languages.toml`:
-
-```toml
-[[language]]
-name = "rust"
-
-[language.debugger]
-name = "lldb-dap"
-transport = "stdio"
-command = "lldb-dap"
-
-[[language.debugger.templates]]
-name = "binary"
-request = "launch"
-completion = [ { name = "binary", completion = "filename" } ]
-args = { program = "{0}", initCommands = [ "command source ~/.config/lldb/rust-init" ] }
-
-[[language.debugger.templates]]
-name = "attach"
-request = "attach"
-completion = [ "pid" ]
-args = { pid = "{0}", initCommands = [ "command source ~/.config/lldb/rust-init" ] }
-```
-
-Rerun the `echo` line when you change Rust versions.
-
-**Use it:**
-
-1. `cargo build`
-2. Move to a line and press Space G b to set a breakpoint.
-3. `:debug-start binary target/debug/<your-binary>`
-4. When it stops, press Space G v to see the variables, or run
-   `:debug-eval <expression>`.
-5. Space G then c continues, n steps over, i steps in, o steps out, and
-   t ends the session.
-
-The Space G menu stays open until you press Escape, and it ignores other keys
-while it is open, so press Escape before typing a `:` command.
 
 ## More
 
@@ -252,5 +320,4 @@ while it is open, so press Escape before typing a `:` command.
 - [rust-analyzer configuration](https://rust-analyzer.github.io/book/configuration.html):
   every setting. Drop the `rust-analyzer.` prefix when you put one in
   `languages.toml`.
-- The IDE panels come with the editor. To start without them, run
-  `PARHELION_IDE=0 ph`.
+- To start without the panels, run `PARHELION_IDE=0 ph`.
