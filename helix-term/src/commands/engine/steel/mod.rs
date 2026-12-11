@@ -1594,6 +1594,51 @@ fn load_editor_api(engine: &mut Engine, generate_sources: bool) {
                 }
             },
         )
+        // Replace the chars from..to of a document with text, as one undoable
+        // change, whether or not the document is in the focused view. Returns
+        // #false when the document does not exist.
+        .register_fn_with_ctx(
+            CTX,
+            "editor-document-replace!",
+            |cx: &mut Context,
+             doc: DocumentId,
+             from: usize,
+             to: usize,
+             text: String|
+             -> anyhow::Result<bool> {
+                let scrolloff = cx.editor.config().scrolloff;
+                let focused_view_id = view!(cx.editor).id;
+                let view_ids = {
+                    let Some(x) = cx.editor.documents.get_mut(&doc) else {
+                        return Ok(false);
+                    };
+                    let len = x.text().len_chars();
+                    if from > to || to > len {
+                        anyhow::bail!("range {from}..{to} is outside the document (0..{len})");
+                    }
+                    let mut view_ids: Vec<_> = x.selections().keys().copied().collect();
+                    if view_ids.is_empty() {
+                        x.ensure_view_init(focused_view_id);
+                        view_ids.push(focused_view_id);
+                    }
+                    view_ids
+                };
+                let x = doc_mut!(cx.editor, &doc);
+                let insert = if text.is_empty() { None } else { Some(Tendril::from(text.as_str())) };
+                let transaction =
+                    Transaction::change(x.text(), std::iter::once((from, to, insert)));
+                let view = view_mut!(cx.editor, view_ids[0]);
+                x.apply(&transaction, view.id);
+                x.append_changes_to_history(view);
+                for view_id in view_ids {
+                    let view = view_mut!(cx.editor, view_id);
+                    if view.doc == doc {
+                        view.ensure_cursor_in_view(x, scrolloff);
+                    }
+                }
+                Ok(true)
+            },
+        )
         .register_fn_with_ctx(
             CTX,
             "editor-document-reload",

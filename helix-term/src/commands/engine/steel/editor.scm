@@ -333,6 +333,12 @@
 (define editor-document-reset-modified! helix.editor-document-reset-modified!)
 (provide editor-document-reset-modified!)
 
+;;@doc
+;;Replace the chars from..to of a document with text, as one undoable change, whether or
+;;not the document is in the focused view. Returns #false when the document does not exist.
+(define editor-document-replace! helix.editor-document-replace!)
+(provide editor-document-replace!)
+
 (provide editor-document-reload)
 ;;@doc
 ;;Reload a document.
