@@ -64,7 +64,7 @@ patched into it. The fork carries the editor-side changes that layer needs.
 
 ## Building
 
-New here? [QUICKSTART.md](./QUICKSTART.md) (also as [HTML](./QUICKSTART.html)) covers install, the editing basics, the panels, themes, debugging and
+New here? [QUICKSTART.md](./QUICKSTART.md) (also as a [web page](https://mechanical-dance.github.io/parhelion/QUICKSTART.html)) covers install, the editing basics, the panels, themes, debugging and
 rust-analyzer on a large repo. No editor experience needed.
 
 

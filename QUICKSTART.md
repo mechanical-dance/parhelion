@@ -1,6 +1,6 @@
 # Parhelion quickstart
 
-(Also as a web page: [QUICKSTART.html](./QUICKSTART.html).)
+(Also as a [web page](https://mechanical-dance.github.io/parhelion/QUICKSTART.html).)
 
 Parhelion is a code editor that runs in your terminal. It is a fork of
 [Helix](https://helix-editor.com): it edits with Helix's keys and adds a project
