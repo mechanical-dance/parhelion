@@ -2,7 +2,7 @@
 name = "helix-term"
 description = "A post-modern text editor."
 include = ["src/**/*", "README.md"]
-default-run = "hx"
+default-run = "parhelion"
 version.workspace = true
 authors.workspace = true
 edition.workspace = true
@@ -38,7 +38,7 @@ git = ["helix-vcs/git"]
 steel = ["dep:steel-core", "dep:steel-doc", "helix-core/steel", "helix-view/steel", "tui/steel", "helix-lsp/steel"]
 
 [[bin]]
-name = "hx"
+name = "parhelion"
 path = "src/main.rs"
 
 [dependencies]
