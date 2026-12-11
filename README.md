@@ -2,7 +2,7 @@
 
 An opinionated fork of [Helix](https://github.com/helix-editor/helix) that
 turns it into a terminal IDE. Same modal editing, same tree-sitter and LSP
-core, plus the things you miss after leaving IntelliJ: tool-window panels, an
+core, plus the things you miss after leaving a graphical IDE: tool-window panels, an
 embedded terminal, git, a problems list, a project tree, and an AI chat that
 can see and edit what you have open.
 
@@ -10,12 +10,10 @@ It is built on [mattwparas's Steel plugin branch](https://github.com/mattwparas/
 so most of the IDE is written in Scheme on top of the editor rather than
 patched into it. The fork carries the editor-side changes that layer needs.
 
-The name: a parhelion is a sun dog, the bright spot that appears beside the
-sun when light bends through ice crystals. A helix, refracted.
 
 ## What you get
 
-**Panels, like IntelliJ tool windows**
+**Panels**
 
 - A bottom panel and a right panel, each with tabs. The bottom one runs the
   full width of the screen; the right one sits above it, beside the editor.
@@ -34,7 +32,7 @@ sun when light bends through ice crystals. A helix, refracted.
 
 **AI Chat with editor tools**
 
-- F5 runs an agent (omp) in the right panel. It gets tools to read the editor's
+- F5 runs an agent harness (omp) in the right panel. It gets tools to read the editor's
   state, read and edit open buffers (each edit is one undo step), save, open
   files, list diagnostics, and show, hide and resize the panels.
 - Edits made by the agent's own file tools are reloaded into open buffers.
@@ -55,41 +53,14 @@ sun when light bends through ice crystals. A helix, refracted.
 
 - Diagnostics of every open file, grouped by file. Enter jumps to the line.
 
-**IntelliJ keys**
+**Mappable Keybinds**
 
 - Cmd+Shift+A Find Action, Cmd+/ comment, Cmd+D duplicate line,
   Alt+Shift+Up/Down move line, Cmd+Alt+L reformat, Cmd+S save,
   Cmd+W close, Cmd+F find, Cmd+K commit. They work in insert mode too.
   Terminals don't pass Cmd keys, so a Hammerspoon script turns them into kitty
   keyboard-protocol escapes while the editor has focus.
-
-**Smaller things**
-
-- A status bar that runs as one left-aligned line with a divider between parts.
-- The commandline row doubles as the border above the bottom panel.
 - Window resize commands (Ctrl-w r, then h/j/k/l).
-
-## Where things live
-
-This repository is the editor. The IDE layer (the Steel cogs, the terminal
-library, the theme and keymap) lives in my config repository, not here, and is
-installed into `~/.config/helix`. The config directory, the `helix-*` crate
-names and the runtime layout are unchanged from Helix, so upstream merges stay
-cheap and existing Helix config works as is.
-
-Editor-side changes in this fork, on top of the Steel branch:
-
-| Change | Why |
-|---|---|
-| `editor-document-diagnostics`, `editor-set-view-gutters!` | The Problems tab; a tree without line numbers |
-| `editor-document-reset-modified!` | The tree never shows `[+]` |
-| `editor-document-replace!` | The AI chat edits a buffer that is not focused, as one undo step |
-| `editor-view-ensure-cursor-in-view!` | Scroll a view back to its cursor from Scheme |
-| Commandline row as a border | No blank row between the editor and the bottom panel |
-| `statusline.divider` | The one-line status bar |
-| Window resize commands | Ported from upstream PR #14559 |
-| Split layout kept inside its container | A wide panel can no longer push a window off screen and crash the render |
-| Steel engine lock counts its callers | Two overlapping script calls could leave the editor frozen at full CPU |
 
 ## Building
 
