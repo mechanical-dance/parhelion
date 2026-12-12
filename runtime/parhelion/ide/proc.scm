@@ -76,4 +76,6 @@
                          (define result
                            (with-handler (lambda (e) (cons 1 (to-string e)))
                                          (parse (run-raw dir cmd))))
-                         (hx.with-context (lambda () (callback (car result) (cdr result)))))))
+                         (hx.with-context (lambda () (callback (car result) (cdr result))))))
+  ;; Not the thread handle: a caller's caller may show its result.
+  void)
