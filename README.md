@@ -37,8 +37,7 @@ patched into it. The fork carries the editor-side changes that layer needs.
   files, list diagnostics, and show, hide and resize the panels.
 - Edits made by the agent's own file tools are reloaded into open buffers.
 - Any model omp supports: sign in with `/login` (Anthropic, OpenAI and others),
-  or run one locally with Ollama, LM Studio or llama.cpp, which omp finds on its
-  own.
+  or run one locally (Ollama, LM Studio, oMLX), which omp finds on its own.
 
 **Git**
 

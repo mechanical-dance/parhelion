@@ -914,7 +914,7 @@
  2. Press F5. The chat opens on the right.
  3. Choose a model. Either type /login and sign in to a
     provider such as Anthropic or OpenAI, or run one on this
-    computer with Ollama or LM Studio: omp finds it by itself,
+    computer (Ollama, LM Studio, oMLX): omp finds it by itself,
     with nothing to sign in to. /model switches between them.
  4. Press F5 to hide the chat. The conversation is kept.
 

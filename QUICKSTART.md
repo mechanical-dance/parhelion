@@ -193,11 +193,9 @@ remote. `:git-pr` opens a pull request filled in from the branch's commits:
 `gh auth login` once first).
 
 **AI Chat:** the first time, press F5 and type `/login` to sign omp in (or set
-an API key such as `ANTHROPIC_API_KEY`). Or run a local model with
-[Ollama](https://ollama.com) or [LM Studio](https://lmstudio.ai): omp finds
-them on their usual ports with no sign-in (set `OLLAMA_HOST` or
-`LM_STUDIO_BASE_URL` if yours are elsewhere), and `/model` picks which model the
-chat uses. Your code then never leaves your computer. Parhelion lets it see your file, cursor
+an API key such as `ANTHROPIC_API_KEY`). Or run a model locally (Ollama, LM
+Studio, oMLX): omp finds it with no sign-in, `/model` picks which model the chat
+uses, and your code never leaves your computer. Parhelion lets it see your file, cursor
 and selection, read your open files including unsaved edits, edit them in place
 (`u` undoes), open a file at a line to show you something, and read the
 Problems list.
