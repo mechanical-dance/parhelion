@@ -186,6 +186,18 @@ makes a new file, and `r` renames.
 
 **Find Action:** `:ide-actions` lists every Parhelion command with its key.
 
+**Git:** `:git-commit` opens a commit message with the changed files ticked;
+`:w` commits, `:ide-close` cancels. `:git-push` and `:git-pull` talk to the
+remote. `:git-pr` opens a pull request filled in from the branch's commits:
+`:w` pushes and creates it with GitHub's [gh](https://cli.github.com) (run
+`gh auth login` once first).
+
+**AI Chat:** the first time, press F5 and type `/login` to sign omp in (or set
+an API key such as `ANTHROPIC_API_KEY`). Parhelion lets it see your file, cursor
+and selection, read your open files including unsaved edits, edit them in place
+(`u` undoes), open a file at a line to show you something, and read the
+Problems list.
+
 **Cmd keys on macOS** (Cmd+S save, Cmd+/ comment, Cmd+D duplicate the line,
 Cmd+Shift+A Find Action and so on) need a terminal that passes Cmd to programs,
 such as kitty or Ghostty, or the [Hammerspoon script](./contrib/hammerspoon/init.lua)
