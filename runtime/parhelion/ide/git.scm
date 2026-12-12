@@ -498,8 +498,8 @@
                     (string-append "# "
                                    title
                                    "\n\n"
-                                   text
-                                   "\n\n"
+                                   ;; No body: one blank line before the marker, not three.
+                                   (if (equal? text "") "" (string-append text "\n\n"))
                                    *pr-scissors*
                                    " Everything from this line down is ignored.\n"
                                    "The first line is the title (its # is dropped), the rest is the body.\n"
