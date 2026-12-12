@@ -14,7 +14,6 @@
   src = fs.difference (fs.gitTracked ./.) (fs.unions [
     ./.envrc
     ./rustfmt.toml
-    ./screenshot.png
     ./book
     ./docs
     ./runtime
@@ -77,9 +76,8 @@ in
     postInstall = ''
       mkdir -p $out/lib
       installShellCompletion ${./contrib/completion}/hx.{bash,fish,zsh}
-      mkdir -p $out/share/{applications,icons/hicolor/{256x256,scalable}/apps}
+      mkdir -p $out/share/{applications,icons/hicolor/256x256/apps}
       cp ${./contrib/Helix.desktop} $out/share/applications/Helix.desktop
-      cp ${./logo.svg} $out/share/icons/hicolor/scalable/apps/helix.svg
       cp ${./contrib/helix.png} $out/share/icons/hicolor/256x256/apps/helix.png
     '';
 
