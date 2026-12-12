@@ -848,16 +848,38 @@
  To leave a file out, change its [x] to [ ] before saving.
  To cancel the commit, type :ide-close instead of saving.
 
- :git-push sends your commits to the remote repository and
- :git-pull fetches new ones. This practice project has no
- remote, so they would only show an error here.
+ Note: Cmd-k commits too, in a terminal that passes Cmd keys
+       to programs.
 
- Note: Cmd-k commits, Cmd-Shift-k pushes, and Cmd-t pulls in a
-       terminal that passes Cmd keys to programs.
+
+
+
 
 
 =================================================================
-=                  7.6 THE GIT AND LOG PANELS                   =
+=                 7.6 PUSHING AND PULL REQUESTS                 =
+=================================================================
+
+ :git-push sends your commits to the remote and :git-pull
+ fetches new ones. The status bar shows how it went.
+
+ :git-pr opens a pull request as a file, filled in from your
+ branch's commits. The first line is the title, the lines
+ under it the description. Below the marked line:
+   Draft: yes     opens it as a draft
+   Base: main     names the branch to merge into
+ :w pushes the branch and opens the pull request; :ide-close
+ cancels. It uses GitHub's gh tool (cli.github.com): run
+ gh auth login once, first.
+
+ 1. This project has no remote, so just look: type :git-pr
+    and Enter, read the file, then type :ide-close.
+
+ Note: Cmd-Shift-k pushes and Cmd-t pulls, in a terminal that
+       passes Cmd keys to programs.
+
+=================================================================
+=                  7.7 THE GIT AND LOG PANELS                   =
 =================================================================
 
  F2 opens lazygit, a full git client, in a panel. Shift-F2
@@ -879,29 +901,51 @@
 
 
 =================================================================
-=                  7.7 THE AI CHAT PANEL                        =
+=                  7.8 SETTING UP THE AI CHAT                   =
 =================================================================
 
- F5 opens an AI coding assistant (omp) on the right side of the
- screen, working in this project. make offers to install omp
- if it's missing, and omp asks you to sign in the first time.
+ F5 opens omp, an AI coding assistant, on the right. Parhelion
+ connects it to the editor, so it sees what you see and works
+ in your open files. It's worth the five minutes to set up.
 
- 1. Press F5.
- 2. Ask it something about this project, for example:
-    what does src/garden.rs do?
- 3. Press F5 to hide it. The conversation is kept.
+ 1. Install it: from the Parhelion folder, make panels offers
+    to. Or, in a terminal:
+      curl -fsSL https://omp.sh/install | sh
+ 2. Press F5. The chat opens on the right.
+ 3. Sign in: type /login in the chat, press Enter, pick a
+    provider such as Anthropic or OpenAI and follow its steps.
+    An API key works too, set as ANTHROPIC_API_KEY.
+ 4. Press F5 to hide the chat. The conversation is kept, and
+    F5 brings it back.
 
- It can read the files and the editor around it: the file you
- have open, what you've selected, and the problems list. It can
- also change files, so read what it proposes.
-
- Note: skip this lesson if you don't have omp. Everything else
-       in Parhelion works without it.
-
+ Note: omp remembers the sign-in, so this is once per computer.
+       Everything else in Parhelion works without it.
 
 
 =================================================================
-=                    7.8 EVERY COMMAND                          =
+=                  7.9 WORKING WITH THE AI CHAT                 =
+=================================================================
+
+ Parhelion gives the chat tools for the editor. It can:
+   * see your file, cursor and selection, so "this" works
+   * read open files, unsaved changes included
+   * edit open files: changes show at once, u undoes them
+   * open a file at a line to show you something
+   * read the Problems list and arrange the panels
+
+ 1. In src/main.rs, go to the line fn count_thirsty and press
+    x to select it. Press F5 and ask: explain this
+ 2. Ask: show me where the plants are listed. It opens the
+    spot in the editor.
+ 3. Ask: add a tomato that needs water every 3 days.
+ 4. Press F5 to hide the chat, look at the change in main.rs,
+    then type u to undo it.
+
+ Note: files it changes with its own tools reload in the
+       editor, unless you have unsaved edits in them.
+
+=================================================================
+=                    7.10 EVERY COMMAND                         =
 =================================================================
 
  You don't need to remember all of this. Two lists have it all:
@@ -929,20 +973,20 @@
  * F1 tree, F2 git (lazygit), Shift-F2 log, F3 terminal,
    F4 problems, F5 AI chat.
 
- * A function key shows its panel and moves into it, and hides
-   it when you're already there. Clicking in the editor also
-   gets you back.
-
- * Ctrl-Shift and an arrow key resize the panel you're in.
+ * A function key shows its panel and moves into it; again
+   hides it. Ctrl-Shift and an arrow key resize it.
 
  * Changed lines are marked in the margin. ] g / [ g jump
    between changes, Space g lists changed files.
 
- * :git-commit opens a message file: :w commits, :ide-close
-   cancels. :git-push and :git-pull talk to the remote.
+ * :git-commit and :git-pr open a file: :w commits or opens
+   the pull request (needs gh), :ide-close cancels. :git-push
+   and :git-pull talk to the remote.
+
+ * The AI chat (F5, omp) sees your file and selection and
+   edits your open files; u undoes its changes.
 
  * :ide-actions and Space ? list every command and its key.
-
 
 =================================================================
 =                        8.1 THEMES                             =
