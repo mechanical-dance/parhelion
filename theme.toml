@@ -50,6 +50,10 @@ tabstop = { modifiers = ["italic"], bg = "bossanova" }
 "ui.linenr.selected" = { fg = "lilac" }
 "ui.statusline" = { fg = "lilac", bg = "revolver" }
 "ui.statusline.inactive" = { fg = "lavender", bg = "revolver" }
+# The focused panel's title row and the active buffer tab. Kept dim so it does not glare on OLED.
+"ui.bufferline" = { fg = "comet", bg = "revolver" }
+"ui.bufferline.active" = { fg = "lavender", bg = "bossanova" }
+"ui.bufferline.background" = { bg = "revolver" }
 "ui.popup" = { bg = "revolver" }
 "ui.window" = { fg = "bossanova" }
 "ui.help" = { bg = "#7958DC", fg = "#171452" }
