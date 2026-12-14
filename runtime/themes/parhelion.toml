@@ -6,5 +6,5 @@ inherits = "base16_transparent"
 "ui.window" = { fg = "#4a5f66" }
 "ui.background.separator" = { fg = "#4a5f66" }
 "ui.bufferline" = { fg = "#93bdb7", bg = "#253139" }
-"ui.bufferline.active" = { fg = "#90ebfe", bg = "#1b3a41", modifiers = ["bold"] }
+"ui.bufferline.active" = { fg = "#d6f3f8", bg = "#356470", modifiers = ["bold"] }
 "ui.bufferline.background" = { bg = "#253139" }
