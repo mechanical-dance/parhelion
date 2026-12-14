@@ -35,6 +35,7 @@
    (picker-item "Code: Move Line Down" "⌥⇧↓" line-move-down)
    (picker-item "Code: Join Lines" "J" line-join)
    (picker-item "Code: Show Code Actions" "space a" helix.static.code_action)
+   (picker-item "Code: Fix All in File" "" (lambda () (helix.fix-all)))
    (picker-item "Code: Rename Symbol" "space r" helix.static.rename_symbol)
    (picker-item "Code: Show Documentation" "space k" helix.static.hover)
    ;; Navigate

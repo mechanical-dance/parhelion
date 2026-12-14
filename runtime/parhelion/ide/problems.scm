@@ -1,5 +1,5 @@
 ;; Problems tab: diagnostics of every open document, grouped by file. Enter
-;; jumps to the problem.
+;; jumps to the problem, a shows its code actions, f applies the file's fix-all.
 ;;
 ;; Needs editor-document-diagnostics from the Parhelion fork (mechanical-dance/parhelion). It
 ;; is looked up when the tab first opens, not at load, so an older ph still
@@ -205,6 +205,18 @@
     (panel-focus-editor!)
     (goto-file-position (car item) (list-ref item 1) (list-ref item 2))))
 
+;; Fix the selected problem: jump to it and offer its code actions. The actions
+;; come from whichever language servers the file has, so this works for any server.
+(define (fix-selected!)
+  (open-selected!)
+  (helix.static.code_action))
+
+;; Fix everything the file's servers can fix on their own (source.fixAll).
+(define (fix-all-selected!)
+  (when (< *selected* (length *items*))
+    (open-selected!)
+    (helix.fix-all)))
+
 (define (move! delta)
   (define n (length *items*))
   (when (> n 0)
@@ -237,6 +249,8 @@
     [(or (key-event-home? ev) (equal? ch #\g)) (set! *selected* 0)]
     [(or (key-event-end? ev) (equal? ch #\G)) (set! *selected* (max 0 (- (length *items*) 1)))]
     [(key-event-enter? ev) (open-selected!)]
+    [(equal? ch #\a) (fix-selected!)]
+    [(equal? ch #\f) (fix-all-selected!)]
     [(key-event-escape? ev) (panel-focus-editor!)]
     [else void])
   #true)

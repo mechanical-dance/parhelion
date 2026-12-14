@@ -37,24 +37,37 @@
 ;; The last file that had focus. Kept when focus is in the tree, which has no path.
 (define *focused* #false)
 (define *focused-line* 1)
+;; path -> the last line the caret was on, for every file seen this run.
+(define *positions* (hash))
+;; The session text last written, to skip identical writes.
+(define *last-written* #false)
 
 (define (session-save!)
   (when *session-ready*
     (define current (helix.static.cx->current-file))
     (when current
       (set! *focused* current)
-      (set! *focused-line* (+ 1 (helix.static.get-current-line-number))))
+      (set! *focused-line* (+ 1 (helix.static.get-current-line-number)))
+      (set! *positions* (hash-insert *positions* current *focused-line*)))
     (define paths (open-paths))
     (unless (null? paths)
-      (create-directory! (session-dir))
-      (let ([port (open-output-file (session-file) #:exists 'truncate)]
-            [lines (append (list (if (file-tree-visible?) "tree" "no-tree")
-                                 (or *focused* "-")
-                                 (number->string *focused-line*))
-                           paths)])
-        ;; write-string, not write-line!: write-line! puts quotes around strings.
-        (write-string (string-append (string-join lines "\n") "\n") port)
-        (close-output-port port)))))
+      (let* ([lines (append (list (if (file-tree-visible?) "tree" "no-tree")
+                                  (or *focused* "-")
+                                  (number->string *focused-line*))
+                            ;; Each open file with the line the caret was last on in it.
+                            (map (lambda (p)
+                                   (define line (hash-try-get *positions* p))
+                                   (if line (string-append p "\t" (number->string line)) p))
+                                 paths))]
+             [text (string-append (string-join lines "\n") "\n")])
+        ;; Skip the write when nothing changed: this runs after every command.
+        (unless (equal? text *last-written*)
+          (create-directory! (session-dir))
+          (let ([port (open-output-file (session-file) #:exists 'truncate)])
+            ;; write-string, not write-line!: write-line! puts quotes around strings.
+            (write-string text port)
+            (close-output-port port))
+          (set! *last-written* text))))))
 
 (define (read-session)
   (define path (session-file))
@@ -84,10 +97,20 @@
     [(tutor?) (open-tree!)]
     [(not (null? (open-paths))) void]
     [(>= (length lines) 3)
-     (let ([tree? (equal? (list-ref lines 0) "tree")]
+     (let* ([tree? (equal? (list-ref lines 0) "tree")]
            [focused (list-ref lines 1)]
            [line (string->number (list-ref lines 2))]
-           [files (filter path-exists? (list-tail lines 3))])
+           [entries (map (lambda (l) (split-many l "\t")) (list-tail lines 3))]
+           [files (filter path-exists? (map car entries))])
+       ;; Put each file's caret back on its saved line, then end on the focused one.
+       (for-each (lambda (entry)
+                   (when (and (path-exists? (car entry)) (= (length entry) 2))
+                     (let ([l (string->number (cadr entry))])
+                       (when l
+                         (set! *positions* (hash-insert *positions* (car entry) l))
+                         (helix.open (car entry))
+                         (helix.goto-line l)))))
+                 entries)
        (for-each helix.open files)
        (when (path-exists? focused)
          (helix.open focused)
@@ -97,6 +120,7 @@
     [else (open-tree!)])
   (set! *session-ready* #true))
 
+(register-hook "post-command" (lambda (_) (session-save!)))
 (register-hook "document-opened" (lambda (_) (session-save!)))
 (register-hook "document-closed" (lambda (_) (session-save!)))
 (register-hook "document-focus-lost" (lambda (_) (session-save!)))

@@ -564,6 +564,18 @@ impl Application {
                     })
             })
             .or_else(|| {
+                // No theme in config.toml: the last one chosen with :theme.
+                if config.theme.is_some() {
+                    return None;
+                }
+                let name = std::fs::read_to_string(crate::commands::typed::last_theme_file()).ok()?;
+                editor
+                    .theme_loader
+                    .load(name.trim())
+                    .ok()
+                    .filter(|theme| true_color || theme.is_16_color())
+            })
+            .or_else(|| {
                 // With the IDE layer on and no theme set, Parhelion's own theme.
                 let ide = cfg!(feature = "steel") && crate::keymap::default::ide_enabled();
                 (config.theme.is_none() && ide && true_color)

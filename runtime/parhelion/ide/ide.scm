@@ -121,6 +121,67 @@
                       'hide))
 (add-chat-tab!)
 
+;; ---------------------------------------------------------------- remembered panels
+;; Which tab each panel showed when ph last ran, so the tool windows come back
+;; open. One line per visible panel: "<side> <tab id>", in
+;; ~/.cache/helix-ide/panels-<workspace>. Written after any command that changes
+;; it (Helix has no quit hook); read once at startup. Only the built-in tabs come
+;; back; a `:term` tab does not, since its program is gone.
+
+(define (panels-file)
+  (string-append (env "HOME")
+                 "/.cache/helix-ide/panels-"
+                 (string-replace (helix-find-workspace) "/" "%")))
+
+(define *panels-ready* #false)
+(define *panels-written* #false)
+
+(define (visible-panels)
+  (filter (lambda (p) (and (cadr p) (list-ref p 4)))
+          (car (panel-state))))
+
+(define (panels-text)
+  (string-append
+   (string-join (map (lambda (p) (string-append (symbol->string (car p)) " " (list-ref p 4)))
+                     (visible-panels))
+                "\n")
+   "\n"))
+
+(define (panels-save!)
+  (when *panels-ready*
+    (define text (panels-text))
+    (unless (equal? text *panels-written*)
+      (with-handler
+       (lambda (e) void)
+       (ensure-dir! (string-append (env "HOME") "/.cache"))
+       (ensure-dir! (string-append (env "HOME") "/.cache/helix-ide"))
+       (let ([out (open-output-file (panels-file) #:exists 'truncate)])
+         (write-string text out)
+         (close-output-port out))
+       (set! *panels-written* text)))))
+
+(define (panels-restore!)
+  (with-handler
+   (lambda (e) void)
+   (when (path-exists? (panels-file))
+     (let* ([in (open-input-file (panels-file))]
+            [text (read-port-to-string in)])
+       (close-input-port in)
+       (for-each (lambda (line)
+                   (define parts (split-whitespace line))
+                   (when (= (length parts) 2)
+                     (define id (cadr parts))
+                     (when (panel-has-tab? id)
+                       (panel-show-tab! id))))
+                 (split-many text "\n"))
+       (panel-focus-editor!))))
+  (set! *panels-written* (panels-text))
+  (set! *panels-ready* #true))
+
+(register-hook "post-command" (lambda (_) (panels-save!)))
+(register-hook "terminal-focus-lost" (lambda () (panels-save!)))
+(enqueue-thread-local-callback panels-restore!)
+
 ;;@doc
 ;; Show, focus or hide the Git tab (lazygit)
 (define (ide-git-tab)

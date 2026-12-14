@@ -731,6 +731,17 @@ pub fn code_actions_on_save(
     code_action_on_save_step(doc_id, kinds, tail)
 }
 
+/// The job behind `:fix-all`: apply the `source.fixAll` actions of the document's
+/// language servers, the same step `code-actions-on-save` runs, but on demand and
+/// for any server that offers the kind (eslint, ruff, rumdl, rust-analyzer ...).
+pub fn fix_all_job(doc_id: DocumentId) -> Option<Job> {
+    code_action_on_save_step(
+        doc_id,
+        VecDeque::from([CodeActionKind::SOURCE_FIX_ALL]),
+        None,
+    )
+}
+
 /// One link of the on-save chain: request the next kind's actions on the current
 /// document, apply them, then recurse for the rest. Each link is built lazily (as
 /// a `Followup`) so it reads the document after the previous link's edits, and

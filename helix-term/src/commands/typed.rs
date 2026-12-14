@@ -1138,6 +1138,11 @@ fn force_cquit(cx: &mut compositor::Context, args: Args, event: PromptEvent) -> 
     quit_all_impl(cx, true)
 }
 
+/// Where `:theme` records the last theme chosen at runtime.
+pub(crate) fn last_theme_file() -> PathBuf {
+    helix_loader::cache_dir().join("last-theme")
+}
+
 fn theme(cx: &mut compositor::Context, args: Args, event: PromptEvent) -> anyhow::Result<()> {
     let true_color = cx.editor.config.load().true_color || crate::true_color();
     match event {
@@ -1169,6 +1174,13 @@ fn theme(cx: &mut compositor::Context, args: Args, event: PromptEvent) -> anyhow
                     bail!("Unsupported theme: theme requires true color support");
                 }
                 cx.editor.set_theme(theme)?;
+                // Remember the choice so the next start opens with it (used when
+                // config.toml sets no theme).
+                let file = last_theme_file();
+                if let Some(dir) = file.parent() {
+                    let _ = std::fs::create_dir_all(dir);
+                }
+                let _ = std::fs::write(file, theme_name.as_bytes());
             } else {
                 let name = cx.editor.theme.name().to_string();
 
@@ -1829,6 +1841,17 @@ fn lsp_workspace_command(
                 ));
             }
         }
+    }
+    Ok(())
+}
+
+fn fix_all(cx: &mut compositor::Context, _args: Args, event: PromptEvent) -> anyhow::Result<()> {
+    if event != PromptEvent::Validate {
+        return Ok(());
+    }
+    let doc_id = view!(cx.editor).doc;
+    if let Some(job) = super::lsp::fix_all_job(doc_id) {
+        cx.jobs.add(job);
     }
     Ok(())
 }
@@ -3680,6 +3703,17 @@ pub const TYPABLE_COMMAND_LIST: &[TypableCommand] = &[
         signature: Signature {
             positionals: (0, None),
             raw_after: Some(1),
+            ..Signature::DEFAULT
+        },
+    },
+    TypableCommand {
+        name: "fix-all",
+        aliases: &[],
+        doc: "Apply every language server's fix-all action (source.fixAll) to the file.",
+        fun: fix_all,
+        completer: CommandCompleter::none(),
+        signature: Signature {
+            positionals: (0, Some(0)),
             ..Signature::DEFAULT
         },
     },
