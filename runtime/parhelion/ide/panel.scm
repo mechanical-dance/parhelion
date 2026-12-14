@@ -626,8 +626,9 @@
 
 (define (render-border p buf r)
   (define st (theme-scope "ui.window"))
-  ;; The focused right panel's edge takes the accent colour too.
-  (define edge (if (focused? p) (style-with-reversed (theme-scope "ui.bufferline.active")) st))
+  ;; The focused panel's title row carries the accent; the edge stays the dim window colour
+  ;; (reversing the accent drew a solid bright cyan line on OLED).
+  (define edge st)
   (unless (bottom? p)
     (let loop ([y (area-y r)])
       (when (< y (+ (area-y r) (area-height r)))
