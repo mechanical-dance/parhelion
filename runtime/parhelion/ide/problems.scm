@@ -251,15 +251,13 @@
           (when (and (not (null? rs)) (< y (+ y0 lh)))
             (define row (car rs))
             (define selected? (= i *selected*))
-            ;; A selected row only gets the selection background, so its text keeps the
-            ;; theme's own colours and stays readable (ui.menu.selected can be pink on pink).
-            (define bar (theme-scope "ui.selection"))
-            (define base (theme-scope "ui.text"))
-            (when selected?
-              (frame-set-string! buf x0 y (make-string w #\space) bar))
+            ;; No background for the selected row: theme selection colours can be loud
+            ;; (pink, indigo). It gets a thin accent marker in the first column and bold
+            ;; text instead, which reads the same on any theme.
+            (define base (if selected? (style-with-bold (theme-scope "ui.text")) (theme-scope "ui.text")))
             (if (equal? (car row) 'header)
-                (frame-set-string! buf x0 y
-                                   (clip (string-append (if (list-ref row 3) "▾ " "▸ ") (caddr row)) w)
+                (frame-set-string! buf (+ x0 1) y
+                                   (clip (string-append (if (list-ref row 3) "▾ " "▸ ") (caddr row)) (- w 1))
                                    (style-with-bold (accent-style)))
                 (let* ([e (cadr row)]
                        [d (cdr e)]
@@ -280,6 +278,9 @@
                                             src)])
                   (frame-set-string! buf x0 y (clip text w) base)
                   (frame-set-string! buf (+ x0 4) y (severity-mark sev) (theme-scope (severity-scope sev)))))
+            ;; Drawn last so the row's own text does not cover it.
+            (when selected?
+              (frame-set-string! buf x0 y "▌" (accent-style)))
             (loop (cdr rs) (+ i 1) (+ y 1))))))
   (when bar?
     (draw-options! buf (+ x0 1) (+ y0 (- h 1)) (- w 1))))
