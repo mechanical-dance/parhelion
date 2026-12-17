@@ -190,11 +190,11 @@
 
 ;; ---------------------------------------------------------------- drawing
 
-;; The accent as plain text: the foreground of ui.text.focus on the normal text style.
-;; Some themes give that scope a background (a pink block), which looks wrong behind
-;; a few words, so only its colour is taken.
+;; The accent as plain text: the foreground of the theme's `keyword` scope, the same
+;; colour the editor draws keywords and headings in, on the normal text style. (A UI
+;; scope such as ui.text.focus can be a loud colour of its own, with a background.)
 (define (accent-style)
-  (define fg (style->fg (theme-scope "ui.text.focus")))
+  (define fg (style->fg (theme-scope "keyword")))
   (if fg
       (style-fg (theme-scope "ui.text") fg)
       (theme-scope "ui.text")))
