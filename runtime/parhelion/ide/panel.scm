@@ -639,16 +639,25 @@
   ;; theme's keyword colour). Reversing a style here drew a solid block when the theme
   ;; has no ui.bufferline.active.
   (define accent-fg (style->fg (theme-scope "keyword")))
-  (define edge (if (and (focused? p) accent-fg) (style-fg st accent-fg) st))
-  (unless (bottom? p)
-    (let loop ([y (area-y r)])
-      (when (< y (+ (area-y r) (area-height r)))
-        (frame-set-string! buf (area-x r) y "│" edge)
-        (loop (+ y 1))))
-    ;; The bottom panel's ─ border runs on under this one.
-    (when (Panel-visible *bottom*)
-      (define y (- (+ (area-y r) (area-height r)) 1))
-      (frame-set-string! buf (area-x r) y (string-append "┴" (make-string (max 0 (- (area-width r) 1)) #\─)) st))))
+  (define (border-style q) (if (and (focused? q) accent-fg) (style-fg st accent-fg) st))
+  (define edge (border-style p))
+  ;; The ─ rule above the bottom panel: the right panel's last row carries it on, so
+  ;; it takes the bottom panel's focus colour.
+  (define rule (border-style *bottom*))
+  (if (bottom? p)
+      ;; The rule above the bottom panel is the editor's own row (drawn by the fork);
+      ;; paint it over in the accent while the bottom panel has focus.
+      (when (focused? p)
+        (frame-set-string! buf (area-x r) (- (area-y r) 1) (make-string (area-width r) #\─) edge))
+      (begin
+        (let loop ([y (area-y r)])
+          (when (< y (+ (area-y r) (area-height r)))
+            (frame-set-string! buf (area-x r) y "│" edge)
+            (loop (+ y 1))))
+        ;; The bottom panel's ─ border runs on under this one.
+        (when (Panel-visible *bottom*)
+          (define y (- (+ (area-y r) (area-height r)) 1))
+          (frame-set-string! buf (area-x r) y (string-append "┴" (make-string (max 0 (- (area-width r) 1)) #\─)) rule)))))
 
 (define (fill-rect! buf r st)
   (let loop ([y (area-y r)])

@@ -13,10 +13,18 @@
          open-labelled-buffer
          open-or-create-labelled-buffer!
          maybe-fetch-doc-id
-         fetch-doc-id)
+         fetch-doc-id
+         adopt-labelled-buffer!)
 
 ;; Temporary buffer map, key -> doc id
 (define *temporary-buffer-map* (hash))
+
+;;@doc
+;; Register an existing document under `label`. :config-reload builds a new engine with
+;; an empty map while the buffers stay open; this puts one back under its label.
+(define (adopt-labelled-buffer! label doc-id)
+  (set! *temporary-buffer-map* (hash-insert *temporary-buffer-map* label doc-id))
+  (*reverse-buffer-map-insert* (doc-id->usize doc-id) label))
 ;; Last focused - will allow us to swap between the last view we were at
 (define *last-focus* 'uninitialized)
 

@@ -76,7 +76,8 @@
                   currently-in-labelled-buffer?
                   open-labelled-buffer
                   maybe-fetch-doc-id
-                  fetch-doc-id))
+                  fetch-doc-id
+                  adopt-labelled-buffer!))
 
 (require "helix/components.scm")
 (require-builtin steel/process)
@@ -545,3 +546,21 @@
      (create-file-tree)
      (focus-file-tree!)
      (size-file-tree!)]))
+
+;; :config-reload builds a new Steel engine, so this module starts with no idea which
+;; buffer is the tree and no mouse layer, while the old tree buffer and the old
+;; engine's mouse layer are still in the editor. Drop the stale layer, adopt the tree
+;; buffer already open (found by its language) and draw it again; without this F1 opens
+;; a second tree beside a dead one.
+(define (adopt-orphan-tree!)
+  (unless (maybe-fetch-doc-id FILE-TREE)
+    (let ([orphans (filter (lambda (d) (equal? (editor-document->language d) FILE-TREE-LANGUAGE))
+                           (editor-all-documents))])
+      (unless (null? orphans)
+        (adopt-labelled-buffer! FILE-TREE (car orphans))
+        (create-file-tree)))))
+
+(enqueue-thread-local-callback
+ (lambda ()
+   (pop-last-component-by-name! "file-tree-mouse")
+   (adopt-orphan-tree!)))

@@ -477,7 +477,22 @@ impl Application {
             for document in self.editor.documents.values_mut() {
                 // Re-detect .editorconfig
                 document.detect_editor_config();
-                document.detect_language(&lang_loader);
+                // A buffer without a path (the file tree, any scratch buffer given a
+                // language with :set-language) has nothing to detect a language from, so
+                // detection would wipe it. Keep its language, looked up again in the
+                // new loader by name.
+                let kept = document
+                    .path()
+                    .is_none()
+                    .then(|| document.language_name().map(str::to_owned))
+                    .flatten()
+                    .and_then(|name| lang_loader.language_for_name(name))
+                    .map(|language| lang_loader.language(language).config().clone());
+                if kept.is_some() {
+                    document.set_language(kept, &lang_loader);
+                } else {
+                    document.detect_language(&lang_loader);
+                }
                 let diagnostics = Editor::doc_diagnostics(
                     &self.editor.language_servers,
                     &self.editor.diagnostics,
