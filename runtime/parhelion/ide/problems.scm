@@ -1,5 +1,11 @@
-;; Problems tab: diagnostics of every open document, grouped by file. Enter
-;; jumps to the problem, a shows its code actions, f applies the file's fix-all.
+;; Problems tab: diagnostics of every open document, grouped by file or by type
+;; (errors, warnings, ...), each group collapsible. Keys, shown in the options bar
+;; on the last row the way lazygit shows its own:
+;;   Enter  jump to the problem (on a group header: fold it)
+;;   a      code actions for the problem, from whichever servers the file has
+;;   f      the file's fix-all (source.fixAll)
+;;   Tab    fold or unfold the group; Shift-Tab folds or unfolds every group
+;;   s      switch between grouping by file and by type
 ;;
 ;; Needs editor-document-diagnostics from the Parhelion fork (mechanical-dance/parhelion). It
 ;; is looked up when the tab first opens, not at load, so an older ph still
@@ -20,13 +26,15 @@
          relative-path
          document-diagnostics)
 
-;; Index of the selected problem (not counting file headers) and the first
-;; visible row.
+;; Index of the selected row (headers count) and the first visible row.
 (define *selected* 0)
 (define *scroll* 0)
-;; Problems from the last render: list of (path line col severity message source).
-(define *items* '())
-;; Display rows from the last render, for mouse clicks.
+;; 'file or 'type.
+(define *group-by* 'file)
+;; Keys of the folded groups: "file:<path>" or "type:<severity>".
+(define *collapsed* '())
+;; Rows from the last build: (header key label open?) and (item entry group-key),
+;; where entry is (path . (line col severity message source)).
 (define *rows* '())
 
 (define (relative-path path)
@@ -52,6 +60,7 @@
   (define f (diagnostics-fn))
   (or (and f (f doc)) '()))
 
+;; Per file: (path . diagnostics), files by name, problems errors first then by line.
 (define (collect)
   (define docs (editor-all-documents))
   (define per-file
@@ -62,7 +71,6 @@
                  docs)))
   (define sorted
     (sort per-file (lambda (a b) (string<? (car a) (car b)))))
-  ;; Within a file: errors first, then by line.
   (map (lambda (entry)
          (cons (car entry)
                (sort (cdr entry)
@@ -87,6 +95,13 @@
     [(1) "I"]
     [else "H"]))
 
+(define (severity-name sev)
+  (case sev
+    [(3) "Errors"]
+    [(2) "Warnings"]
+    [(1) "Info"]
+    [else "Hints"]))
+
 (define (count-label diags)
   (define e (length (filter (lambda (d) (= (list-ref d 2) 3)) diags)))
   (define w (length (filter (lambda (d) (= (list-ref d 2) 2)) diags)))
@@ -106,38 +121,107 @@
 (define (one-line s)
   (string-replace (string-replace s "\r" " ") "\n" " "))
 
-;; Build display rows: (kind text style item-index-or-#f)
+;; ---------------------------------------------------------------- groups and rows
+
+(define (collapsed? key)
+  (let loop ([ks *collapsed*])
+    (cond
+      [(null? ks) #false]
+      [(equal? (car ks) key) #true]
+      [else (loop (cdr ks))])))
+
+;; Groups as (key label entries). By file: one per file. By type: one per severity,
+;; each sorted by file then position.
+(define (make-groups)
+  (define by-file (collect))
+  (if (equal? *group-by* 'file)
+      (map (lambda (g)
+             (list (string-append "file:" (car g))
+                   (string-append (relative-path (car g)) "  " (count-label (cdr g)))
+                   (map (lambda (d) (cons (car g) d)) (cdr g))))
+           by-file)
+      (let ([all (apply append
+                        (map (lambda (g) (map (lambda (d) (cons (car g) d)) (cdr g))) by-file))])
+        (filter (lambda (g) (not (null? (caddr g))))
+                (map (lambda (sev)
+                       (define entries
+                         (sort (filter (lambda (e) (= (list-ref (cdr e) 2) sev)) all)
+                               (lambda (a b)
+                                 (cond
+                                   [(not (equal? (car a) (car b))) (string<? (car a) (car b))]
+                                   [(not (= (list-ref (cdr a) 0) (list-ref (cdr b) 0)))
+                                    (< (list-ref (cdr a) 0) (list-ref (cdr b) 0))]
+                                   [else (< (list-ref (cdr a) 1) (list-ref (cdr b) 1))]))))
+                       (list (string-append "type:" (number->string sev))
+                             (string-append (severity-name sev) "  " (number->string (length entries)))
+                             entries))
+                     '(3 2 1 0))))))
+
 (define (build-rows groups)
-  (define idx 0)
-  (define items '())
-  (define rows
-    (apply append
-           (map (lambda (g)
-                  (define path (car g))
-                  (define header (list 'header
-                                       (string-append "▾ " (relative-path path) "  " (count-label (cdr g)))
-                                       #false))
-                  (cons header
-                        (map (lambda (d)
-                               (define i idx)
-                               (set! idx (+ idx 1))
-                               (set! items (cons (cons path d) items))
-                               (list 'item d i))
-                             (cdr g))))
-                groups)))
-  (set! *items* (reverse items))
-  rows)
+  (apply append
+         (map (lambda (g)
+                (define key (car g))
+                (define open? (not (collapsed? key)))
+                (cons (list 'header key (cadr g) open?)
+                      (if open?
+                          (map (lambda (e) (list 'item e key)) (caddr g))
+                          '())))
+              groups)))
+
+(define (rebuild!)
+  (set! *rows* (build-rows (make-groups)))
+  (when (>= *selected* (length *rows*))
+    (set! *selected* (max 0 (- (length *rows*) 1)))))
+
+(define (selected-row)
+  (and (< *selected* (length *rows*)) (list-ref *rows* *selected*)))
+
+(define (row-group-key row)
+  (if (equal? (car row) 'header) (cadr row) (caddr row)))
+
+(define (header-index key)
+  (let loop ([rs *rows*]
+             [i 0])
+    (cond
+      [(null? rs) 0]
+      [(and (equal? (car (car rs)) 'header) (equal? (cadr (car rs)) key)) i]
+      [else (loop (cdr rs) (+ i 1))])))
+
+;; ---------------------------------------------------------------- drawing
+
+(define (draw-options! buf x y w)
+  (define key-style (theme-scope "ui.text.focus"))
+  (define text-style (theme-scope "ui.text.inactive"))
+  (define options
+    (list (cons "Jump" "enter")
+          (cons "Fix" "a")
+          (cons "Fix all" "f")
+          (cons "Fold" "tab")
+          (cons "Fold all" "S-tab")
+          (cons (string-append "Group by " (if (equal? *group-by* 'file) "type" "file")) "s")))
+  (let loop ([os options]
+             [cx x])
+    (when (and (not (null? os)) (< cx (+ x w)))
+      (define label (string-append (car (car os)) ": "))
+      (define key (cdr (car os)))
+      (define end (+ cx (string-length label) (string-length key)))
+      (when (<= end (+ x w))
+        (frame-set-string! buf cx y label text-style)
+        (frame-set-string! buf (+ cx (string-length label)) y key key-style)
+        (when (< (+ end 3) (+ x w))
+          (frame-set-string! buf end y " | " text-style))
+        (loop (cdr os) (+ end 3))))))
 
 (define (problems-render buf r focused?)
-  (define rows (build-rows (collect)))
-  (set! *rows* rows)
-  (define n (length *items*))
-  (when (>= *selected* n)
-    (set! *selected* (max 0 (- n 1))))
+  (rebuild!)
+  (define n (length *rows*))
   (define h (area-height r))
   (define w (area-width r))
   (define x0 (area-x r))
   (define y0 (area-y r))
+  ;; The last row is the options bar, when there is room for it.
+  (define bar? (>= h 3))
+  (define lh (if bar? (- h 1) h))
   (if (= n 0)
       (frame-set-string! buf (+ x0 2) y0
                          (if (diagnostics-fn)
@@ -145,49 +229,50 @@
                              "This ph has no editor-document-diagnostics: run make helix with the updated fork.")
                          (theme-scope "ui.text.inactive"))
       (begin
-        ;; Keep the selected row on screen.
-        (define sel-row (row-of-item rows *selected*))
-        (when (< sel-row *scroll*)
-          (set! *scroll* sel-row))
-        (when (>= sel-row (+ *scroll* h))
-          (set! *scroll* (+ (- sel-row h) 1)))
-        (let loop ([rs (list-tail rows (min *scroll* (length rows)))]
+        (when (< *selected* *scroll*)
+          (set! *scroll* *selected*))
+        (when (>= *selected* (+ *scroll* lh))
+          (set! *scroll* (+ (- *selected* lh) 1)))
+        (let loop ([rs (list-tail *rows* (min *scroll* n))]
+                   [i *scroll*]
                    [y y0])
-          (when (and (not (null? rs)) (< y (+ y0 h)))
+          (when (and (not (null? rs)) (< y (+ y0 lh)))
             (define row (car rs))
+            (define selected? (= i *selected*))
+            (define base
+              (if selected?
+                  (theme-scope (if focused? "ui.menu.selected" "ui.selection"))
+                  (theme-scope "ui.text")))
+            (when selected?
+              (frame-set-string! buf x0 y (make-string w #\space) base))
             (if (equal? (car row) 'header)
-                (frame-set-string! buf x0 y (clip (cadr row) w) (theme-scope "ui.text.focus"))
-                (let* ([d (cadr row)]
-                       [i (caddr row)]
+                (frame-set-string! buf x0 y
+                                   (clip (string-append (if (list-ref row 3) "▾ " "▸ ") (caddr row)) w)
+                                   (if selected? base (theme-scope "ui.text.focus")))
+                (let* ([e (cadr row)]
+                       [d (cdr e)]
                        [sev (list-ref d 2)]
-                       [selected? (= i *selected*)]
-                       [base (if selected?
-                                 (theme-scope (if focused? "ui.menu.selected" "ui.selection"))
-                                 (theme-scope "ui.text"))]
                        [pos (string-append (number->string (+ (list-ref d 0) 1))
                                            ":"
                                            (number->string (+ (list-ref d 1) 1)))]
+                       [loc (if (equal? *group-by* 'file)
+                                pos
+                                (string-append (relative-path (car e)) ":" pos))]
                        [src (if (equal? (list-ref d 4) "") "" (string-append "  " (list-ref d 4)))]
                        [text (string-append "    "
                                             (severity-mark sev)
                                             " "
-                                            pos
+                                            loc
                                             "  "
                                             (one-line (list-ref d 3))
                                             src)])
-                  (when selected?
-                    (frame-set-string! buf x0 y (make-string w #\space) base))
                   (frame-set-string! buf x0 y (clip text w) base)
                   (frame-set-string! buf (+ x0 4) y (severity-mark sev) (theme-scope (severity-scope sev)))))
-            (loop (cdr rs) (+ y 1)))))))
+            (loop (cdr rs) (+ i 1) (+ y 1))))))
+  (when bar?
+    (draw-options! buf (+ x0 1) (+ y0 (- h 1)) (- w 1))))
 
-(define (row-of-item rows i)
-  (let loop ([rs rows]
-             [n 0])
-    (cond
-      [(null? rs) 0]
-      [(and (equal? (car (car rs)) 'item) (= (caddr (car rs)) i)) n]
-      [else (loop (cdr rs) (+ n 1))])))
+;; ---------------------------------------------------------------- actions
 
 ;; Open `path` and put the caret on 0-based `line`, `col`.
 (define (goto-file-position path line col)
@@ -199,40 +284,87 @@
   (helix.static.set-current-selection-object! (helix.static.range->selection (helix.static.range pos pos)))
   (helix.static.align_view_center))
 
+;; Fold or unfold the selected row's group and leave the selection on its header.
+(define (toggle-group!)
+  (define row (selected-row))
+  (when row
+    (define key (row-group-key row))
+    (set! *collapsed*
+          (if (collapsed? key)
+              (filter (lambda (k) (not (equal? k key))) *collapsed*)
+              (cons key *collapsed*)))
+    (rebuild!)
+    (set! *selected* (header-index key))))
+
+;; Fold every group, or unfold them all when everything is already folded.
+(define (fold-all!)
+  (define row (selected-row))
+  (define keep (and row (row-group-key row)))
+  (define keys
+    (map cadr (filter (lambda (r) (equal? (car r) 'header)) *rows*)))
+  (set! *collapsed*
+        (if (null? (filter (lambda (k) (not (collapsed? k))) keys))
+            '()
+            keys))
+  (rebuild!)
+  (set! *selected* (if keep (header-index keep) 0)))
+
+(define (toggle-grouping!)
+  (set! *group-by* (if (equal? *group-by* 'file) 'type 'file))
+  (set! *collapsed* '())
+  (set! *selected* 0)
+  (set! *scroll* 0)
+  (rebuild!))
+
 (define (open-selected!)
-  (when (< *selected* (length *items*))
-    (define item (list-ref *items* *selected*))
-    (panel-focus-editor!)
-    (goto-file-position (car item) (list-ref item 1) (list-ref item 2))))
+  (define row (selected-row))
+  (when row
+    (if (equal? (car row) 'header)
+        (toggle-group!)
+        (let* ([e (cadr row)]
+               [d (cdr e)])
+          (panel-focus-editor!)
+          (goto-file-position (car e) (list-ref d 0) (list-ref d 1))))))
 
 ;; Fix the selected problem: jump to it and offer its code actions. The actions
 ;; come from whichever language servers the file has, so this works for any server.
 (define (fix-selected!)
-  (open-selected!)
-  (helix.static.code_action))
+  (define row (selected-row))
+  (when (and row (equal? (car row) 'item))
+    (open-selected!)
+    (helix.static.code_action)))
+
+;; The file of the selected row: an item's file, or a by-file header's file.
+(define (row-path row)
+  (cond
+    [(equal? (car row) 'item) (car (cadr row))]
+    [(equal? *group-by* 'file) (substring (cadr row) 5 (string-length (cadr row)))]
+    [else #false]))
 
 ;; Fix everything the file's servers can fix on their own (source.fixAll).
 (define (fix-all-selected!)
-  (when (< *selected* (length *items*))
-    (open-selected!)
+  (define row (selected-row))
+  (define path (and row (row-path row)))
+  (when path
+    (panel-focus-editor!)
+    (helix.open path)
     (helix.fix-all)))
 
 (define (move! delta)
-  (define n (length *items*))
+  (define n (length *rows*))
   (when (> n 0)
     (set! *selected* (max 0 (min (- n 1) (+ *selected* delta))))))
 
-;; A click selects a problem; a click on the selected one opens it.
+;; A click selects a row; a click on the selected one opens it (or folds a header).
 (define (click! row-index)
   (when (and (>= row-index 0) (< row-index (length *rows*)))
-    (define row (list-ref *rows* row-index))
-    (when (equal? (car row) 'item)
-      (if (= (caddr row) *selected*)
-          (open-selected!)
-          (set! *selected* (caddr row))))))
+    (if (= row-index *selected*)
+        (open-selected!)
+        (set! *selected* row-index))))
 
 (define (problems-handle ev r)
   (define ch (key-event-char ev))
+  (define shift? (odd? (quotient (or (key-event-modifier ev) 0) key-modifier-shift)))
   (cond
     [(mouse-event? ev)
      (define kind (event-mouse-kind ev))
@@ -242,15 +374,18 @@
        [(equal? kind 0) (click! (+ *scroll* (- (event-mouse-row ev) (area-y r))))]
        [else void])
      #true]
+    [(and (key-event-tab? ev) shift?) (fold-all!)]
+    [(key-event-tab? ev) (toggle-group!)]
     [(or (key-event-down? ev) (equal? ch #\j)) (move! 1)]
     [(or (key-event-up? ev) (equal? ch #\k)) (move! -1)]
     [(key-event-page-down? ev) (move! (area-height r))]
     [(key-event-page-up? ev) (move! (- (area-height r)))]
     [(or (key-event-home? ev) (equal? ch #\g)) (set! *selected* 0)]
-    [(or (key-event-end? ev) (equal? ch #\G)) (set! *selected* (max 0 (- (length *items*) 1)))]
+    [(or (key-event-end? ev) (equal? ch #\G)) (set! *selected* (max 0 (- (length *rows*) 1)))]
     [(key-event-enter? ev) (open-selected!)]
     [(equal? ch #\a) (fix-selected!)]
     [(equal? ch #\f) (fix-all-selected!)]
+    [(equal? ch #\s) (toggle-grouping!)]
     [(key-event-escape? ev) (panel-focus-editor!)]
     [else void])
   #true)
