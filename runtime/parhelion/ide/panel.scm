@@ -79,6 +79,15 @@
 (define *last-screen* (cons 50 200)) ;; rows . cols, updated on render
 (define *screen-known* #false)
 (define *component-pushed* #false)
+;; :config-reload builds a new Steel engine, so this module starts over with every
+;; panel hidden. The editor still holds the old engine's "ide-panel" component and the
+;; rows and columns it reserved; left alone, the next F-key pushes a second component
+;; beside the stale one and draws a blank panel. Clear both so they match the fresh state.
+(enqueue-thread-local-callback
+ (lambda ()
+   (pop-last-component-by-name! "ide-panel")
+   (set-editor-clip-bottom! 0)
+   (set-editor-clip-right! 0)))
 (define *term-counter* 0)
 ;; Called with #t / #f when focus moves between the editor and the panels.
 ;; Used to tell Hammerspoon where Cmd+[ / Cmd+] should go.
