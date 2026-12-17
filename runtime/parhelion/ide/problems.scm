@@ -189,9 +189,19 @@
 
 ;; ---------------------------------------------------------------- drawing
 
+;; The accent as plain text: the foreground of ui.text.focus on the normal text style.
+;; Some themes give that scope a background (a pink block), which looks wrong behind
+;; a few words, so only its colour is taken.
+(define (accent-style)
+  (define fg (style->fg (theme-scope "ui.text.focus")))
+  (if fg
+      (style-fg (theme-scope "ui.text") fg)
+      (theme-scope "ui.text")))
+
 (define (draw-options! buf x y w)
-  (define key-style (theme-scope "ui.text.focus"))
-  (define text-style (theme-scope "ui.text.inactive"))
+  ;; Like lazygit's bar: labels, keys and separators all in the one accent colour.
+  (define text-style (accent-style))
+  (define key-style (style-with-bold (accent-style)))
   (define options
     (list (cons "Jump" "enter")
           (cons "Fix" "a")
@@ -208,9 +218,11 @@
       (when (<= end (+ x w))
         (frame-set-string! buf cx y label text-style)
         (frame-set-string! buf (+ cx (string-length label)) y key key-style)
-        (when (< (+ end 3) (+ x w))
-          (frame-set-string! buf end y " | " text-style))
-        (loop (cdr os) (+ end 3))))))
+        ;; The separator only goes in when another option follows and fits.
+        (when (and (not (null? (cdr os)))
+                   (< (+ end 3 (string-length (car (car (cdr os))))) (+ x w)))
+          (frame-set-string! buf end y " | " text-style)
+          (loop (cdr os) (+ end 3)))))))
 
 (define (problems-render buf r focused?)
   (rebuild!)
@@ -239,16 +251,16 @@
           (when (and (not (null? rs)) (< y (+ y0 lh)))
             (define row (car rs))
             (define selected? (= i *selected*))
-            (define base
-              (if selected?
-                  (theme-scope (if focused? "ui.menu.selected" "ui.selection"))
-                  (theme-scope "ui.text")))
+            ;; A selected row only gets the selection background, so its text keeps the
+            ;; theme's own colours and stays readable (ui.menu.selected can be pink on pink).
+            (define bar (theme-scope "ui.selection"))
+            (define base (theme-scope "ui.text"))
             (when selected?
-              (frame-set-string! buf x0 y (make-string w #\space) base))
+              (frame-set-string! buf x0 y (make-string w #\space) bar))
             (if (equal? (car row) 'header)
                 (frame-set-string! buf x0 y
                                    (clip (string-append (if (list-ref row 3) "▾ " "▸ ") (caddr row)) w)
-                                   (if selected? base (theme-scope "ui.text.focus")))
+                                   (style-with-bold (accent-style)))
                 (let* ([e (cadr row)]
                        [d (cdr e)]
                        [sev (list-ref d 2)]
