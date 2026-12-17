@@ -238,7 +238,14 @@ fn setup() -> Engine {
                 continue;
             }
 
-            GLOBAL_ENGINE.lock().unwrap().enter_safepoint(|| {
+            // A poisoned lock means another thread panicked while holding the engine
+            // (typically during shutdown). Stop this helper quietly instead of
+            // adding a second panic message.
+            let Ok(mut engine) = GLOBAL_ENGINE.lock() else {
+                break;
+            };
+
+            engine.enter_safepoint(|| {
                 // Hold the lock, parked, until someone wants the engine.
                 // Checked under the lock, so a caller that arrived while this
                 // thread was taking it is seen here and the lock is released.
@@ -282,7 +289,7 @@ fn load_generation() -> usize {
 }
 
 fn acquire_engine_lock() -> MutexGuard<'static, Engine> {
-    GLOBAL_ENGINE.lock().unwrap()
+    GLOBAL_ENGINE.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 /// Run a function with exclusive access to the engine. This only
