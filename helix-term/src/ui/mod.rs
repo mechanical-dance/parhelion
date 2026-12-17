@@ -5,6 +5,7 @@ mod extension;
 mod info;
 pub mod lsp;
 mod markdown;
+pub mod markdown_view;
 pub mod menu;
 pub mod overlay;
 pub mod picker;

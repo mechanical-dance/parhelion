@@ -384,6 +384,7 @@ impl MappableCommand {
         page_down, "Move page down",
         half_page_up, "Move half page up",
         half_page_down, "Move half page down",
+        markdown_view, "Show rendered Markdown view",
         page_cursor_up, "Move page and cursor up",
         page_cursor_down, "Move page and cursor down",
         page_cursor_half_up, "Move page and cursor half up",
@@ -2097,6 +2098,28 @@ fn half_page_up(cx: &mut Context) {
     let view = view!(cx.editor);
     let offset = view.inner_height() / 2;
     scroll(cx, offset, Direction::Backward, false);
+}
+
+/// Show the buffer as rendered Markdown in the editor area.
+fn markdown_view(cx: &mut Context) {
+    let doc = doc!(cx.editor);
+    let title = doc
+        .path()
+        .and_then(|p| p.file_name())
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "[scratch]".into());
+    let source = doc.text().to_string();
+    let theme = cx.editor.theme.clone();
+    let loader = cx.editor.syn_loader.clone();
+
+    let view_id = view!(cx.editor).id;
+    cx.callback.push(Box::new(move |compositor, _cx| {
+        if let Some(view) = compositor.find::<ui::EditorView>() {
+            view.preview = Some(ui::markdown_view::Preview::new(
+                view_id, title, &source, &theme, &loader,
+            ));
+        }
+    }));
 }
 
 fn half_page_down(cx: &mut Context) {

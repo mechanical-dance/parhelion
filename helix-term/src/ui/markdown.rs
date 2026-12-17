@@ -147,12 +147,12 @@ pub struct Markdown {
 // better yet, just use Tendril + subtendril for references
 
 impl Markdown {
-    const TEXT_STYLE: &'static str = "ui.text";
-    const BLOCK_STYLE: &'static str = "markup.raw.inline";
-    const RULE_STYLE: &'static str = "punctuation.special";
-    const UNNUMBERED_LIST_STYLE: &'static str = "markup.list.unnumbered";
-    const NUMBERED_LIST_STYLE: &'static str = "markup.list.numbered";
-    const HEADING_STYLES: [&'static str; 6] = [
+    pub(crate) const TEXT_STYLE: &'static str = "ui.text";
+    pub(crate) const BLOCK_STYLE: &'static str = "markup.raw.inline";
+    pub(crate) const RULE_STYLE: &'static str = "punctuation.special";
+    pub(crate) const UNNUMBERED_LIST_STYLE: &'static str = "markup.list.unnumbered";
+    pub(crate) const NUMBERED_LIST_STYLE: &'static str = "markup.list.numbered";
+    pub(crate) const HEADING_STYLES: [&'static str; 6] = [
         "markup.heading.1",
         "markup.heading.2",
         "markup.heading.3",

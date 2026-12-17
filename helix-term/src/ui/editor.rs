@@ -44,6 +44,8 @@ pub struct EditorView {
     spinners: ProgressSpinners,
     /// Tracks if the terminal window is focused by reaction to terminal focus events
     terminal_focused: bool,
+    /// When set, the view shows rendered Markdown instead of the document.
+    pub(crate) preview: Option<super::markdown_view::Preview>,
 }
 
 #[derive(Debug, Clone)]
@@ -72,6 +74,7 @@ impl EditorView {
             completion: None,
             spinners: ProgressSpinners::default(),
             terminal_focused: true,
+            preview: None,
         }
     }
 
@@ -1490,6 +1493,38 @@ impl Component for EditorView {
         event: &Event,
         context: &mut crate::compositor::Context,
     ) -> EventResult {
+        // The viewer takes mouse events over its split and keys while its split is focused.
+        if let Some(preview) = self.preview.as_mut() {
+            if let Event::Mouse(mouse) = event {
+                let area = context.editor.tree.get(preview.view).area;
+                let inside = mouse.column >= area.x
+                    && mouse.column < area.x + area.width
+                    && mouse.row >= area.y
+                    && mouse.row < area.y + area.height;
+                if inside {
+                    match mouse.kind {
+                        MouseEventKind::ScrollUp => preview.scroll(-3),
+                        MouseEventKind::ScrollDown => preview.scroll(3),
+                        _ => {}
+                    }
+                    return EventResult::Consumed(None);
+                }
+            }
+            if let Event::Key(key) = event {
+                if preview.view == context.editor.tree.focus {
+                    match preview.handle_key(*key) {
+                        super::markdown_view::Action::Close => {
+                            self.preview = None;
+                            return EventResult::Consumed(None);
+                        }
+                        super::markdown_view::Action::Pass => {}
+                        super::markdown_view::Action::None => {
+                            return EventResult::Consumed(None)
+                        }
+                    }
+                }
+            }
+        }
         let mut cx = commands::Context {
             editor: context.editor,
             count: None,
@@ -1715,6 +1750,19 @@ impl Component for EditorView {
             );
         }
 
+        // The viewer covers only its own split; it closes when that split closes.
+        if self
+            .preview
+            .as_ref()
+            .is_some_and(|p| !cx.editor.tree.contains(p.view))
+        {
+            self.preview = None;
+        }
+        if let Some(preview) = self.preview.as_mut() {
+            let area = cx.editor.tree.get(preview.view).area;
+            preview.render(area, surface, &cx.editor.theme);
+        }
+
         if config.auto_info {
             if let Some(mut info) = cx.editor.autoinfo.take() {
                 info.render(area, surface, cx);
@@ -1816,6 +1864,13 @@ impl Component for EditorView {
     }
 
     fn cursor(&self, _area: Rect, editor: &Editor) -> (Option<Position>, CursorKind) {
+        if self
+            .preview
+            .as_ref()
+            .is_some_and(|p| p.view == editor.tree.focus)
+        {
+            return (None, CursorKind::Hidden);
+        }
         match editor.cursor() {
             // all block cursors are drawn manually
             (pos, CursorKind::Block) => {

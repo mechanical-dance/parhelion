@@ -229,6 +229,7 @@ pub fn default() -> HashMap<Mode, KeyTrie> {
         "C-s" => save_selection,
 
         "space" => { "Space"
+            "m" => markdown_view,
             "f" => file_picker,
             "F" => file_picker_in_current_directory,
             "e" => file_explorer,
