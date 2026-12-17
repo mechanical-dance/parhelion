@@ -116,4 +116,6 @@
 
 (define (currently-in-labelled-buffer? label)
   (define requested-label (hash-try-get *temporary-buffer-map* label))
-  (equal? (doc-id->usize requested-label) (doc-id->usize (get-current-doc-id))))
+  ;; No buffer with that label yet (the file tree was never opened): not in it.
+  (and requested-label
+       (equal? (doc-id->usize requested-label) (doc-id->usize (get-current-doc-id)))))

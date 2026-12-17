@@ -598,7 +598,26 @@ impl ui::menu::Item for CodeActionItem {
 const CODE_ACTION_ID: &str = "code-action";
 
 pub fn code_action(cx: &mut Context) {
-    let (view, doc) = current!(cx.editor);
+    code_action_impl(cx.editor, cx.jobs, false);
+}
+
+/// `:ignore-diagnostic`: the code actions at the cursor, cut down to the ones that
+/// silence a diagnostic (their title says disable, ignore, suppress ...). One match is
+/// applied at once; several open the usual code-action menu. Works for any server
+/// that offers such an action, which is how linters expose "ignore this rule".
+pub fn ignore_diagnostic(editor: &mut Editor, jobs: &mut crate::job::Jobs) {
+    code_action_impl(editor, jobs, true);
+}
+
+fn is_ignore_action(title: &str) -> bool {
+    let title = title.to_lowercase();
+    ["disable", "ignore", "suppress", "silence", "nolint", "noqa", "allow"]
+        .iter()
+        .any(|word| title.contains(word))
+}
+
+fn code_action_impl(editor: &mut Editor, jobs: &mut crate::job::Jobs, ignore_only: bool) {
+    let (view, doc) = current!(editor);
 
     let selection_range = doc.selection(view.id).primary();
 
@@ -627,12 +646,11 @@ pub fn code_action(cx: &mut Context) {
             .collect();
 
     if futures.is_empty() {
-        cx.editor
-            .set_error("No configured language server supports code actions");
+        editor.set_error("No configured language server supports code actions");
         return;
     }
 
-    cx.jobs.callback(async move {
+    jobs.callback(async move {
         let mut actions = Vec::new();
 
         while let Some(output) = futures.next().await {
@@ -645,10 +663,21 @@ pub fn code_action(cx: &mut Context) {
         // Sort the gathered actions into a useful order, highest priority first. See
         // `lsp_code_action_priority` for how LSP actions are ranked.
         actions.sort_by_key(|action| std::cmp::Reverse(action.priority));
+        if ignore_only {
+            actions.retain(|action| is_ignore_action(action.title()));
+        }
 
         let call = move |editor: &mut Editor, compositor: &mut Compositor| {
             if actions.is_empty() {
-                editor.set_error("No code actions available");
+                editor.set_error(if ignore_only {
+                    "No ignore action offered here"
+                } else {
+                    "No code actions available"
+                });
+                return;
+            }
+            if ignore_only && actions.len() == 1 {
+                actions[0].execute(editor);
                 return;
             }
             let mut picker = ui::Menu::new(actions, (), move |editor, action, event| {
@@ -734,11 +763,11 @@ pub fn code_actions_on_save(
 /// The job behind `:fix-all`: apply the `source.fixAll` actions of the document's
 /// language servers, the same step `code-actions-on-save` runs, but on demand and
 /// for any server that offers the kind (eslint, ruff, rumdl, rust-analyzer ...).
-pub fn fix_all_job(doc_id: DocumentId) -> Option<Job> {
+pub fn fix_all_job(doc_id: DocumentId, tail: Option<Job>) -> Option<Job> {
     code_action_on_save_step(
         doc_id,
         VecDeque::from([CodeActionKind::SOURCE_FIX_ALL]),
-        None,
+        tail,
     )
 }
 

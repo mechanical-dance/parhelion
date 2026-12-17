@@ -1845,12 +1845,38 @@ fn lsp_workspace_command(
     Ok(())
 }
 
+fn ignore_diagnostic(
+    cx: &mut compositor::Context,
+    _args: Args,
+    event: PromptEvent,
+) -> anyhow::Result<()> {
+    if event != PromptEvent::Validate {
+        return Ok(());
+    }
+    super::lsp::ignore_diagnostic(cx.editor, cx.jobs);
+    Ok(())
+}
+
 fn fix_all(cx: &mut compositor::Context, _args: Args, event: PromptEvent) -> anyhow::Result<()> {
     if event != PromptEvent::Validate {
         return Ok(());
     }
-    let doc_id = view!(cx.editor).doc;
-    if let Some(job) = super::lsp::fix_all_job(doc_id) {
+    let (view_id, doc_id) = {
+        let view = view!(cx.editor);
+        (view.id, view.doc)
+    };
+    // After the servers' fix-all actions, format the file: many linters (rumdl's line
+    // wrapping, for one) fix through formatting and offer no fix-all edit at all.
+    let format_after = Job::with_callback(async move {
+        Ok(Callback::Followup(Box::new(move |editor: &mut Editor| {
+            let doc = editor.documents.get(&doc_id)?;
+            let format = doc.format(editor)?;
+            let call = make_format_callback(doc_id, doc.version(), view_id, format, None);
+            Some(Job::with_callback(call).wait_before_exiting())
+        })))
+    })
+    .wait_before_exiting();
+    if let Some(job) = super::lsp::fix_all_job(doc_id, Some(format_after)) {
         cx.jobs.add(job);
     }
     Ok(())
@@ -3707,9 +3733,20 @@ pub const TYPABLE_COMMAND_LIST: &[TypableCommand] = &[
         },
     },
     TypableCommand {
+        name: "ignore-diagnostic",
+        aliases: &[],
+        doc: "Silence the diagnostic at the cursor with the language server's disable/ignore code action.",
+        fun: ignore_diagnostic,
+        completer: CommandCompleter::none(),
+        signature: Signature {
+            positionals: (0, Some(0)),
+            ..Signature::DEFAULT
+        },
+    },
+    TypableCommand {
         name: "fix-all",
         aliases: &[],
-        doc: "Apply every language server's fix-all action (source.fixAll) to the file.",
+        doc: "Apply every language server's fix-all action (source.fixAll) to the file, then format it.",
         fun: fix_all,
         completer: CommandCompleter::none(),
         signature: Signature {

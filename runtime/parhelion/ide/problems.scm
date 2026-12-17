@@ -1,11 +1,11 @@
-;; Problems tab: diagnostics of every open document, grouped by file or by type
-;; (errors, warnings, ...), each group collapsible. Keys, shown in the options bar
-;; on the last row the way lazygit shows its own:
+;; Problems tab: diagnostics of every open document, grouped by file and, under each
+;; file, by type (errors, warnings, ...). Every group folds. Keys, shown in the options
+;; bar on the last row the way lazygit shows its own:
 ;;   Enter  jump to the problem (on a group header: fold it)
 ;;   a      code actions for the problem, from whichever servers the file has
-;;   f      the file's fix-all (source.fixAll)
-;;   Tab    fold or unfold the group; Shift-Tab folds or unfolds every group
-;;   s      switch between grouping by file and by type
+;;   f      fix the selected row's file: the servers' fix-all (source.fixAll), then format
+;;   i      ignore the problem's rule, with the server's own disable/ignore action
+;;   Tab    fold or unfold the group; Shift-Tab folds or unfolds every file
 ;;
 ;; Needs editor-document-diagnostics from the Parhelion fork (mechanical-dance/parhelion). It
 ;; is looked up when the tab first opens, not at load, so an older ph still
@@ -29,11 +29,9 @@
 ;; Index of the selected row (headers count) and the first visible row.
 (define *selected* 0)
 (define *scroll* 0)
-;; 'file or 'type.
-(define *group-by* 'file)
-;; Keys of the folded groups: "file:<path>" or "type:<severity>".
+;; Keys of the folded groups: "file:<path>" or "type:<path>:<severity>".
 (define *collapsed* '())
-;; Rows from the last build: (header key label open?) and (item entry group-key),
+;; Rows from the last build: (header key label open? level path) and (item entry type-key),
 ;; where entry is (path . (line col severity message source)).
 (define *rows* '())
 
@@ -130,41 +128,44 @@
       [(equal? (car ks) key) #true]
       [else (loop (cdr ks))])))
 
-;; Groups as (key label entries). By file: one per file. By type: one per severity,
-;; each sorted by file then position.
+;; One group per file: (path label types), where types is a list of
+;; (key label entries) with one entry per severity present (errors first). The
+;; problems inside a type are already in line order (see collect).
 (define (make-groups)
-  (define by-file (collect))
-  (if (equal? *group-by* 'file)
-      (map (lambda (g)
-             (list (string-append "file:" (car g))
-                   (string-append (relative-path (car g)) "  " (count-label (cdr g)))
-                   (map (lambda (d) (cons (car g) d)) (cdr g))))
-           by-file)
-      (let ([all (apply append
-                        (map (lambda (g) (map (lambda (d) (cons (car g) d)) (cdr g))) by-file))])
-        (filter (lambda (g) (not (null? (caddr g))))
-                (map (lambda (sev)
-                       (define entries
-                         (sort (filter (lambda (e) (= (list-ref (cdr e) 2) sev)) all)
-                               (lambda (a b)
-                                 (cond
-                                   [(not (equal? (car a) (car b))) (string<? (car a) (car b))]
-                                   [(not (= (list-ref (cdr a) 0) (list-ref (cdr b) 0)))
-                                    (< (list-ref (cdr a) 0) (list-ref (cdr b) 0))]
-                                   [else (< (list-ref (cdr a) 1) (list-ref (cdr b) 1))]))))
-                       (list (string-append "type:" (number->string sev))
-                             (string-append (severity-name sev) "  " (number->string (length entries)))
-                             entries))
-                     '(3 2 1 0))))))
+  (map (lambda (g)
+         (define path (car g))
+         (list path
+               (string-append (relative-path path) "  " (count-label (cdr g)))
+               (filter (lambda (t) (not (null? (caddr t))))
+                       (map (lambda (sev)
+                              (define entries
+                                (map (lambda (d) (cons path d))
+                                     (filter (lambda (d) (= (list-ref d 2) sev)) (cdr g))))
+                              (list (string-append "type:" path ":" (number->string sev))
+                                    (string-append (severity-name sev) "  " (number->string (length entries)))
+                                    entries))
+                            '(3 2 1 0)))))
+       (collect)))
 
+;; Rows, in order: a file header (header key label open? level path), under it a header
+;; per type (level 2), under each the problems (item entry type-key). Folding a header
+;; hides what is under it.
 (define (build-rows groups)
   (apply append
          (map (lambda (g)
-                (define key (car g))
-                (define open? (not (collapsed? key)))
-                (cons (list 'header key (cadr g) open?)
-                      (if open?
-                          (map (lambda (e) (list 'item e key)) (caddr g))
+                (define path (car g))
+                (define file-key (string-append "file:" path))
+                (define file-open? (not (collapsed? file-key)))
+                (cons (list 'header file-key (cadr g) file-open? 1 path)
+                      (if file-open?
+                          (apply append
+                                 (map (lambda (t)
+                                        (define open? (not (collapsed? (car t))))
+                                        (cons (list 'header (car t) (cadr t) open? 2 path)
+                                              (if open?
+                                                  (map (lambda (e) (list 'item e (car t))) (caddr t))
+                                                  '())))
+                                      (caddr g)))
                           '())))
               groups)))
 
@@ -205,10 +206,10 @@
   (define options
     (list (cons "Jump" "enter")
           (cons "Fix" "a")
-          (cons "Fix all" "f")
+          (cons "Fix file" "f")
+          (cons "Ignore rule" "i")
           (cons "Fold" "tab")
-          (cons "Fold all" "S-tab")
-          (cons (string-append "Group by " (if (equal? *group-by* 'file) "type" "file")) "s")))
+          (cons "Fold all" "S-tab")))
   (let loop ([os options]
              [cx x])
     (when (and (not (null? os)) (< cx (+ x w)))
@@ -256,28 +257,28 @@
             ;; text instead, which reads the same on any theme.
             (define base (if selected? (style-with-bold (theme-scope "ui.text")) (theme-scope "ui.text")))
             (if (equal? (car row) 'header)
-                (frame-set-string! buf (+ x0 1) y
-                                   (clip (string-append (if (list-ref row 3) "▾ " "▸ ") (caddr row)) (- w 1))
-                                   (style-with-bold (accent-style)))
+                ;; File headers sit at the left, their type headers indented under them.
+                (let ([indent (if (= (list-ref row 4) 1) 1 3)])
+                  (frame-set-string! buf (+ x0 indent) y
+                                     (clip (string-append (if (list-ref row 3) "▾ " "▸ ") (caddr row))
+                                           (- w indent))
+                                     (style-with-bold (accent-style))))
                 (let* ([e (cadr row)]
                        [d (cdr e)]
                        [sev (list-ref d 2)]
                        [pos (string-append (number->string (+ (list-ref d 0) 1))
                                            ":"
                                            (number->string (+ (list-ref d 1) 1)))]
-                       [loc (if (equal? *group-by* 'file)
-                                pos
-                                (string-append (relative-path (car e)) ":" pos))]
                        [src (if (equal? (list-ref d 4) "") "" (string-append "  " (list-ref d 4)))]
-                       [text (string-append "    "
+                       [text (string-append "      "
                                             (severity-mark sev)
                                             " "
-                                            loc
+                                            pos
                                             "  "
                                             (one-line (list-ref d 3))
                                             src)])
                   (frame-set-string! buf x0 y (clip text w) base)
-                  (frame-set-string! buf (+ x0 4) y (severity-mark sev) (theme-scope (severity-scope sev)))))
+                  (frame-set-string! buf (+ x0 6) y (severity-mark sev) (theme-scope (severity-scope sev)))))
             ;; Drawn last so the row's own text does not cover it.
             (when selected?
               (frame-set-string! buf x0 y "▌" (accent-style)))
@@ -314,20 +315,14 @@
   (define row (selected-row))
   (define keep (and row (row-group-key row)))
   (define keys
-    (map cadr (filter (lambda (r) (equal? (car r) 'header)) *rows*)))
+    ;; Only the file headers: types under a file keep their own fold state.
+    (map cadr (filter (lambda (r) (and (equal? (car r) 'header) (= (list-ref r 4) 1))) *rows*)))
   (set! *collapsed*
         (if (null? (filter (lambda (k) (not (collapsed? k))) keys))
             '()
             keys))
   (rebuild!)
   (set! *selected* (if keep (header-index keep) 0)))
-
-(define (toggle-grouping!)
-  (set! *group-by* (if (equal? *group-by* 'file) 'type 'file))
-  (set! *collapsed* '())
-  (set! *selected* 0)
-  (set! *scroll* 0)
-  (rebuild!))
 
 (define (open-selected!)
   (define row (selected-row))
@@ -347,12 +342,19 @@
     (open-selected!)
     (helix.static.code_action)))
 
-;; The file of the selected row: an item's file, or a by-file header's file.
+;; Silence the selected problem's rule: jump to it and apply the server's own
+;; disable/ignore action (a menu when it offers several).
+(define (ignore-selected!)
+  (define row (selected-row))
+  (when (and row (equal? (car row) 'item))
+    (open-selected!)
+    (helix.ignore-diagnostic)))
+
+;; The file of the selected row.
 (define (row-path row)
-  (cond
-    [(equal? (car row) 'item) (car (cadr row))]
-    [(equal? *group-by* 'file) (substring (cadr row) 5 (string-length (cadr row)))]
-    [else #false]))
+  (if (equal? (car row) 'item)
+      (car (cadr row))
+      (list-ref row 5)))
 
 ;; Fix everything the file's servers can fix on their own (source.fixAll).
 (define (fix-all-selected!)
@@ -398,7 +400,7 @@
     [(key-event-enter? ev) (open-selected!)]
     [(equal? ch #\a) (fix-selected!)]
     [(equal? ch #\f) (fix-all-selected!)]
-    [(equal? ch #\s) (toggle-grouping!)]
+    [(equal? ch #\i) (ignore-selected!)]
     [(key-event-escape? ev) (panel-focus-editor!)]
     [else void])
   #true)
