@@ -635,8 +635,11 @@
 
 (define (render-border p buf r)
   (define st (theme-scope "ui.window"))
-  ;; The focused right panel's edge takes the accent colour too.
-  (define edge (if (focused? p) (style-with-reversed (theme-scope "ui.bufferline.active")) st))
+  ;; The focused right panel's edge is the same thin line in the accent colour (the
+  ;; theme's keyword colour). Reversing a style here drew a solid block when the theme
+  ;; has no ui.bufferline.active.
+  (define accent-fg (style->fg (theme-scope "keyword")))
+  (define edge (if (and (focused? p) accent-fg) (style-fg st accent-fg) st))
   (unless (bottom? p)
     (let loop ([y (area-y r)])
       (when (< y (+ (area-y r) (area-height r)))
