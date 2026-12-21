@@ -392,6 +392,11 @@ pub fn generation_call_with_args(
     func: SteelVal,
     args: &mut [SteelVal],
 ) {
+    // After :q closes the last view the focus is dangling, and most editor API
+    // calls (current file, line, document) unwrap it. No hook has anything to do then.
+    if !ctx.editor.tree.contains(ctx.editor.tree.focus) {
+        return;
+    }
     if let Err(e) = enter_engine(|guard| {
         if !is_current_generation(generation) {
             return Ok(SteelVal::Void);
@@ -3663,6 +3668,10 @@ fn construct_callback<const N: usize>(
         };
         let mut ctx = with_context_guard(&mut compositor_context);
 
+        if !ctx.editor.tree.contains(ctx.editor.tree.focus) {
+            return;
+        }
+
         enter_engine(|guard| {
             if !is_current_generation(generation) {
                 return;
@@ -5073,7 +5082,8 @@ fn get_init_scm_path() -> String {
 // TODO:
 fn current_path(cx: &mut Context) -> Option<String> {
     let current_focus = cx.editor.tree.focus;
-    let view = cx.editor.tree.get(current_focus);
+    // The post-command hooks run after :q has closed the last view, so the focus may be gone.
+    let view = cx.editor.tree.try_get(current_focus)?;
     let doc = &view.doc;
     // Lifetime of this needs to be tied to the existing document
     let current_doc = cx.editor.documents.get(doc);
