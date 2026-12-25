@@ -217,10 +217,10 @@ impl<'a> Paint<'a> {
     /// Mark the selected row of a list. Fainter, and without its bar, while the list has no
     /// focus.
     pub fn pick(&mut self, row: Rect, focused: bool) {
-        let accent = self.look.accent;
-        self.tint(row, accent, if focused { 0.2 } else { 0.08 });
+        let chosen = self.look.chosen();
+        self.tint(row, chosen, if focused { 1.0 } else { 0.5 });
         if focused && row.width > 0 {
-            self.set(row.x, row.y, "▎", accent);
+            self.set(row.x, row.y, "▎", self.look.accent);
         }
     }
 

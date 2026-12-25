@@ -405,20 +405,22 @@ impl Panel for Problems {
             .unwrap_or(0);
         for (i, row) in rows.iter().enumerate().skip(self.top).take(self.height) {
             let y = area.y + (i - self.top) as u16;
-            if i == at {
+            let on = i == at;
+            if on {
                 p.pick(Rect::new(area.x, y, area.width, 1), focused);
                 self.cell = (area.x + 3, y);
             }
+            let ink = text(if on { look.text } else { look.row() }, on);
             let mark = |open: bool| if open { "▾" } else { "▸" };
             match row {
                 Row::File(file, open) => {
                     p.put(area.x + 1, y, end, mark(*open), faint);
-                    let x = p.put(area.x + 3, y, end, &file.name, text(look.text, false));
+                    let x = p.put(area.x + 3, y, end, &file.name, ink);
                     p.put(x + 2, y, end, &counted(file), faint);
                 }
                 Row::Type(_, rank, count, open) => {
                     p.put(area.x + 3, y, end, mark(*open), faint);
-                    let x = p.put(area.x + 5, y, end, TYPES[*rank].1, text(look.soft, false));
+                    let x = p.put(area.x + 5, y, end, TYPES[*rank].1, ink);
                     p.put(x + 1, y, end, &count.to_string(), faint);
                 }
                 Row::Problem(_, problem) => {
@@ -426,7 +428,7 @@ impl Panel for Problems {
                     p.put(area.x + 5, y, end, "●", text(dot, false));
                     p.put(area.x + 7, y, end, &place(problem), text(look.soft, false));
                     let x = area.x + 9 + wide;
-                    let x = p.put(x, y, end, &problem.message, text(look.text, false));
+                    let x = p.put(x, y, end, &problem.message, ink);
                     // Who says so, if the message leaves room.
                     if end.saturating_sub(x) > width(&problem.source) + 1 {
                         p.right(end, y, &problem.source, faint);

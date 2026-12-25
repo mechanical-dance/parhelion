@@ -51,6 +51,11 @@ impl Status {
     }
 }
 
+/// The number in `+2` or `-1`.
+fn count(word: &str) -> u32 {
+    word.trim_start_matches(['+', '-']).parse().unwrap_or(0)
+}
+
 /// What `git status --porcelain=v2 --branch` said.
 fn parse(out: &str) -> Status {
     let mut s = Status::default();
@@ -62,7 +67,6 @@ fn parse(out: &str) -> Status {
                 (Some("branch.head"), Some(name)) => head = name,
                 (Some("branch.oid"), Some(id)) => oid = id,
                 (Some("branch.ab"), Some(ahead)) => {
-                    let count = |w: &str| w.trim_start_matches(['+', '-']).parse().unwrap_or(0);
                     s.ahead = count(ahead);
                     s.behind = words.next().map_or(0, count);
                 }
@@ -106,36 +110,19 @@ fn git(dir: &Path, args: &[&str]) -> Option<String> {
 
 /// Where a repository keeps what changes when someone commits, stages, fetches or pushes.
 fn watched(dir: &Path) -> Vec<PathBuf> {
-    let out = git(
+    let dirs = git(
         dir,
         &[
             "rev-parse",
-            "--absolute-git-dir",
             "--path-format=absolute",
+            "--git-dir",
             "--git-common-dir",
-            "--symbolic-full-name",
-            "HEAD",
-            "@{upstream}",
         ],
     );
-    // Without an upstream git fails as a whole, so ask again for less.
-    let out = out.or_else(|| {
-        git(
-            dir,
-            &[
-                "rev-parse",
-                "--absolute-git-dir",
-                "--path-format=absolute",
-                "--git-common-dir",
-                "--symbolic-full-name",
-                "HEAD",
-            ],
-        )
-    });
-    let Some(out) = out else {
+    let Some(dirs) = dirs else {
         return Vec::new();
     };
-    let mut lines = out.lines();
+    let mut lines = dirs.lines();
     let (Some(own), Some(common)) = (lines.next(), lines.next()) else {
         return Vec::new();
     };
@@ -145,7 +132,12 @@ fn watched(dir: &Path) -> Vec<PathBuf> {
         .map(|f| own.join(f))
         .collect();
     all.push(common.join("packed-refs"));
-    all.extend(lines.map(|name| common.join(name)));
+    // The branch is named even before its first commit. There may be no upstream.
+    let branch = git(dir, &["symbolic-ref", "-q", "HEAD"]);
+    let upstream = git(dir, &["rev-parse", "--symbolic-full-name", "@{upstream}"]);
+    for name in [branch, upstream].into_iter().flatten() {
+        all.push(common.join(name.trim()));
+    }
     all
 }
 
@@ -173,7 +165,8 @@ fn has_own_filters(dir: &Path) -> bool {
 
 fn read(dir: &Path, trusted: bool) -> Option<Status> {
     if !trusted && has_own_filters(dir) {
-        let head = git(dir, &["rev-parse", "--abbrev-ref", "HEAD"])?;
+        let head = git(dir, &["symbolic-ref", "--short", "-q", "HEAD"])
+            .or_else(|| git(dir, &["rev-parse", "--short=8", "HEAD"]))?;
         return Some(Status {
             branch: head.trim().into(),
             ..Status::default()

@@ -118,7 +118,7 @@ pub fn render(context: &mut RenderContext, viewport: Rect, surface: &mut Surface
     let mut put = |x: u16, s: &str, style: Style| -> u16 {
         let room = end.saturating_sub(x);
         surface
-            .set_stringn(x, row.y, &*cut(s, room), room as usize, style)
+            .set_stringn(x, row.y, &cut(s, room), room as usize, style)
             .0
     };
 
