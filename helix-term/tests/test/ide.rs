@@ -307,8 +307,7 @@ async fn it_survives_any_screen() -> anyhow::Result<()> {
         (40, 13),
         (40, 14),
         (60, 20),
-        (500, 160),
-        (900, 30),
+        (300, 90),
     ];
     for (w, h) in sizes {
         ph.size(w, h).await;

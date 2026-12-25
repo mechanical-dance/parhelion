@@ -1,6 +1,8 @@
 //! Drawing the frame: title rows, the lines between the panels with the halo moving along them,
 //! and the hint line. Helix draws its splits and their status lines itself.
 
+use std::time::Instant;
+
 use helix_view::{
     document::{Mode, SCRATCH_BUFFER_NAME},
     graphics::{Modifier, Rect},
@@ -25,6 +27,8 @@ impl Frame {
             self.set_focus(None);
         }
         self.set_screen(screen);
+        let menu = cx.editor.autoinfo.is_some();
+        self.menu_since = menu.then(|| self.menu_since.unwrap_or_else(Instant::now));
         if self.tick() {
             helix_event::request_redraw();
         }

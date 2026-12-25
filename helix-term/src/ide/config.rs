@@ -15,6 +15,9 @@ cursorline = true
 color-modes = true
 gutters = ["spacer", "diagnostics", "line-numbers", "spacer", "diff"]
 
+[cursor-shape]
+insert = "bar"
+
 [statusline]
 left = ["mode", "version-control", "spacer", "file-name", "read-only-indicator", "file-modification-indicator", "diagnostics", "spinner"]
 right = ["selections", "register", "position", "position-percentage", "file-type", "file-encoding"]

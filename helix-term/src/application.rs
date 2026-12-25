@@ -265,6 +265,7 @@ impl Application {
             signal::SIGUSR1,
             signal::SIGTERM,
             signal::SIGINT,
+            signal::SIGHUP, // ph:
         ])
         .context("build signal handler")?;
 
@@ -599,6 +600,8 @@ impl Application {
                 self.restore_term().unwrap();
                 return false;
             }
+            // ph: the pane was closed. There is no terminal to restore, but leave in good order.
+            signal::SIGHUP => return false,
             _ => unreachable!(),
         }
 

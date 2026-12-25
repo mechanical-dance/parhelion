@@ -72,14 +72,16 @@ impl Item {
     }
 }
 
-/// Keys as people write them: `space k`, `Cmd+W`.
+/// Keys as people write them: `space k`, `Cmd+W`, `Ctrl+C`.
 pub fn key_label(keys: &[helix_view::input::KeyEvent]) -> String {
     let one = |k: &helix_view::input::KeyEvent| {
         let s = k.to_string();
-        match s.strip_prefix("Meta-") {
-            Some(k) => format!("Cmd+{}", k.to_uppercase()),
-            None => s,
+        for (short, long) in [("Meta-", "Cmd+"), ("C-", "Ctrl+"), ("A-", "Alt+")] {
+            if let Some(k) = s.strip_prefix(short) {
+                return format!("{long}{}", k.to_uppercase());
+            }
         }
+        s
     };
     keys.iter().map(one).collect::<Vec<_>>().join(" ")
 }
@@ -289,6 +291,7 @@ mod tests {
         assert_eq!(label("space k"), "space k");
         assert_eq!(label("Cmd-w"), "Cmd+W");
         assert_eq!(label("g d"), "g d");
+        assert_eq!(label("C-c"), "Ctrl+C");
     }
 
     #[test]

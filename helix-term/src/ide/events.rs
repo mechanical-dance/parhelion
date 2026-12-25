@@ -210,10 +210,10 @@ impl EditorView {
                 }
                 Some(EventResult::Ignored(None))
             }
-            _ => match self.frame.side_at(x, y) {
-                Some(side) => Some(self.panel_mouse(side, m, cx)),
-                None => None,
-            },
+            _ => {
+                let side = self.frame.side_at(x, y)?;
+                Some(self.panel_mouse(side, m, cx))
+            }
         }
     }
 
