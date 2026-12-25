@@ -388,6 +388,30 @@ async fn the_status_bar_is_the_prototypes() -> anyhow::Result<()> {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn the_status_bar_counts_several_selections() -> anyhow::Result<()> {
+    let Project { mut ph, .. } = project(120, 40).await;
+    assert!(!ph.row("NOR").contains("sel"));
+    ph.keys("%<A-s>").await;
+    let row = ph.row("NOR");
+    assert!(row.contains("ph-fake ok"), "{row:?}");
+    assert!(row.contains(" 1/4 sels  1:4  "), "{row:?}");
+    // The server goes first, then the count, then all but the place.
+    ph.size(50, 20).await;
+    let row = ph.row("NOR");
+    assert!(
+        !row.contains("ph-fake") && row.contains("1/4 sels  1:4  "),
+        "{row:?}"
+    );
+    ph.size(42, 20).await;
+    let row = ph.row("NOR");
+    assert!(!row.contains("sels") && row.contains("utf-8"), "{row:?}");
+    ph.size(120, 40).await;
+    ph.keys(",").await;
+    assert!(!ph.row("NOR").contains("sel"));
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_server_that_starts_slowly_and_repeats_itself() -> anyhow::Result<()> {
     let dir = tempfile::tempdir()?;
     let file = dir.path().join("one.phslow");

@@ -21,7 +21,7 @@ insert = "bar"
 [statusline]
 left = ["mode", "git-branch", "git-changes", "problems", "language-server"]
 center = []
-right = ["position", "position-percentage", "file-type", "file-encoding"]
+right = ["selections", "position", "position-percentage", "file-type", "file-encoding"]
 "#;
 
 /// These work in every mode. A panel that has focus lets them through as well.

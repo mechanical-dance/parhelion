@@ -23,6 +23,7 @@ const LEFT: &[E] = &[
     E::LanguageServer,
 ];
 const RIGHT: &[E] = &[
+    E::Selections,
     E::Position,
     E::PositionPercentage,
     E::FileType,
@@ -163,7 +164,8 @@ pub fn render(context: &mut RenderContext, viewport: Rect, surface: &mut Surface
 
     let doc = context.doc;
     let slice = doc.text().slice(..);
-    let cursor = doc.selection(context.view.id).primary().cursor(slice);
+    let selection = doc.selection(context.view.id);
+    let cursor = selection.primary().cursor(slice);
     let at = coords_at_pos(slice, cursor);
     let place = format!("{}:{}", at.row + 1, at.col + 1);
     let full = format!(
@@ -173,17 +175,24 @@ pub fn render(context: &mut RenderContext, viewport: Rect, surface: &mut Surface
         doc.encoding().name().to_lowercase(),
     );
     let room = end.saturating_sub(x);
-    let mut full_fits = room >= width(&full);
+    // Said only when there is more than one, in Helix's words.
+    let many = (selection.len() > 1)
+        .then(|| format!("{}/{} sels", selection.primary_index() + 1, selection.len()))
+        .filter(|many| room >= width(many) + 2 + width(&full));
+    let many_width = many.as_ref().map_or(0, |many| width(many) + 2);
     if let Some(server) = server(context) {
-        if room > width(&server) + width(&full) + 2 {
+        if room > width(&server) + many_width + width(&full) + 2 {
             put(x, &server, quiet);
-            full_fits = true;
         }
     }
-    let right = if full_fits { full } else { place };
+    let right = if room >= width(&full) { full } else { place };
     if room >= width(&right) {
         let soft = ink_of(if focused { look.soft } else { look.dim });
-        put(end - width(&right), &right, soft);
+        let x = end - width(&right);
+        put(x, &right, soft);
+        if let Some(many) = many {
+            put(x - many_width, &many, quiet);
+        }
     }
 }
 
