@@ -442,6 +442,11 @@ impl Theme {
         self.styles.get(scope).copied()
     }
 
+    /// ph: set how a part of the interface looks. Leaves syntax colours alone.
+    pub fn set_ui(&mut self, scope: &str, style: Style) {
+        self.styles.insert(scope.into(), style);
+    }
+
     #[inline]
     pub fn scopes(&self) -> &[String] {
         &self.scopes

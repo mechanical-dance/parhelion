@@ -136,7 +136,23 @@ impl Application {
         let keys = Box::new(Map::new(Arc::clone(&config), |config: &Config| {
             &config.keys
         }));
-        let editor_view = Box::new(ui::EditorView::new(Keymaps::new(keys)));
+        let mut editor_view = Box::new(ui::EditorView::new(Keymaps::new(keys)));
+        // ph: bring back panels and sizes. The open files are a project's, so they only come back
+        // for `ph` and `ph <folder>`.
+        let bare = args.files.is_empty();
+        let whole_project = !args.load_tutor && args.files.keys().all(|p| p.is_dir());
+        if !cfg!(feature = "integration") {
+            let project =
+                (whole_project && stdin().is_terminal()).then(|| helix_loader::find_workspace().0);
+            editor_view
+                .frame
+                .remember_in(helix_loader::data_dir(), project.as_deref());
+            editor_view
+                .frame
+                .set_terminal(terminal.backend().terminal_background());
+        }
+        editor_view.frame.set_screen(area);
+        editor.resize(editor_view.frame.areas().splits);
         compositor.push(editor_view);
 
         let jobs = Jobs::new();
@@ -230,6 +246,14 @@ impl Application {
             editor
                 .new_file_from_stdin(Action::VerticalSplit)
                 .unwrap_or_else(|_| editor.new_file(Action::VerticalSplit));
+        }
+
+        // ph:
+        if let Some(view) = compositor.find::<ui::EditorView>() {
+            if whole_project && view.frame.reopen_files(&mut editor) && !bare {
+                // The folder's file picker isn't needed then.
+                compositor.pop();
+            }
         }
 
         #[cfg(windows)]
@@ -500,6 +524,11 @@ impl Application {
                         }
                         colors_ok
                     })
+            })
+            // ph: the theme chosen last
+            .or_else(|| {
+                let last = || crate::ide::state::last_theme(&editor.theme_loader);
+                (true_color && !cfg!(feature = "integration")).then(last)?
             })
             .unwrap_or_else(|| editor.theme_loader.default_theme(true_color));
         let _ = editor.set_theme(theme);

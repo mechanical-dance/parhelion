@@ -70,7 +70,7 @@
 | `split_selection_on_newline` | Split selection on newlines | normal: `` <A-s> ``, select: `` <A-s> `` |
 | `merge_selections` | Merge selections | normal: `` <A-minus> ``, select: `` <A-minus> `` |
 | `merge_consecutive_selections` | Merge consecutive selections | normal: `` <A-_> ``, select: `` <A-_> `` |
-| `search` | Search for regex pattern | normal: `` / ``, `` Z/ ``, `` z/ ``, select: `` / ``, `` Z/ ``, `` z/ `` |
+| `search` | Search for regex pattern | normal: `` / ``, `` Z/ ``, `` z/ ``, `` <Meta-f> ``, select: `` / ``, `` Z/ ``, `` z/ ``, `` <Meta-f> `` |
 | `rsearch` | Reverse search for regex pattern | normal: `` ? ``, `` Z? ``, `` z? ``, select: `` ? ``, `` Z? ``, `` z? `` |
 | `search_next` | Select next search match | normal: `` n ``, `` Zn ``, `` zn ``, select: `` Zn ``, `` zn `` |
 | `search_prev` | Select previous search match | normal: `` N ``, `` ZN ``, `` zN ``, select: `` ZN ``, `` zN `` |
@@ -159,12 +159,25 @@
 | `shrink_view_width` | Shrink focused container width | normal: `` <C-w>rh ``, `` <space>wrh ``, `` <C-w>r<left> ``, `` <space>wr<left> ``, select: `` <C-w>rh ``, `` <space>wrh ``, `` <C-w>r<left> ``, `` <space>wr<left> `` |
 | `grow_view_height` | Grow focused container height | normal: `` <C-w>rk ``, `` <C-w>r<up> ``, `` <space>wrk ``, `` <space>wr<up> ``, select: `` <C-w>rk ``, `` <C-w>r<up> ``, `` <space>wrk ``, `` <space>wr<up> `` |
 | `shrink_view_height` | Shrink focused container height | normal: `` <C-w>rj ``, `` <space>wrj ``, `` <C-w>r<down> ``, `` <space>wr<down> ``, select: `` <C-w>rj ``, `` <space>wrj ``, `` <C-w>r<down> ``, `` <space>wr<down> `` |
+| `files_panel` | Open, focus or close the files panel | normal: `` <F1> ``, select: `` <F1> ``, insert: `` <F1> `` |
+| `git_panel` | Open, focus or close the git panel | normal: `` <F2> ``, select: `` <F2> ``, insert: `` <F2> `` |
+| `terminal_panel` | Open, focus or close the terminal panel | normal: `` <F3> ``, select: `` <F3> ``, insert: `` <F3> `` |
+| `problems_panel` | Open, focus or close the problems panel | normal: `` <F4> ``, select: `` <F4> ``, insert: `` <F4> `` |
+| `chat_panel` | Open, focus or close the chat panel | normal: `` <F5> ``, select: `` <F5> ``, insert: `` <F5> `` |
+| `next_panel` | Move focus to the next panel | normal: `` <Meta-}> ``, select: `` <Meta-}> ``, insert: `` <Meta-}> `` |
+| `previous_panel` | Move focus to the previous panel | normal: `` <Meta-{> ``, select: `` <Meta-{> ``, insert: `` <Meta-{> `` |
+| `panel_edge_left` | Move the focused panel's edge left | normal: `` <S-C-left> ``, select: `` <S-C-left> ``, insert: `` <S-C-left> `` |
+| `panel_edge_right` | Move the focused panel's edge right | normal: `` <S-C-right> ``, select: `` <S-C-right> ``, insert: `` <S-C-right> `` |
+| `panel_edge_up` | Move the focused panel's edge up | normal: `` <S-C-up> ``, select: `` <S-C-up> ``, insert: `` <S-C-up> `` |
+| `panel_edge_down` | Move the focused panel's edge down | normal: `` <S-C-down> ``, select: `` <S-C-down> ``, insert: `` <S-C-down> `` |
+| `theme_list` | Open the theme list | normal: `` <space>t ``, select: `` <space>t `` |
+| `copy_path` | Copy the file's path to the clipboard |  |
 | `goto_line_start` | Goto line start | normal: `` gh ``, `` <home> ``, select: `` gh ``, insert: `` <home> `` |
 | `goto_line_end` | Goto line end | normal: `` gl ``, `` <end> ``, select: `` gl `` |
 | `goto_column` | Goto column | normal: `` g\| `` |
 | `extend_to_column` | Extend to column | select: `` g\| `` |
-| `goto_next_buffer` | Goto next buffer | normal: `` gn ``, select: `` gn `` |
-| `goto_previous_buffer` | Goto previous buffer | normal: `` gp ``, select: `` gp `` |
+| `goto_next_buffer` | Goto next buffer | normal: `` gn ``, `` <Meta-]> ``, select: `` gn ``, `` <Meta-]> ``, insert: `` <Meta-]> `` |
+| `goto_previous_buffer` | Goto previous buffer | normal: `` gp ``, `` <Meta-[> ``, select: `` gp ``, `` <Meta-[> ``, insert: `` <Meta-[> `` |
 | `goto_line_end_newline` | Goto newline at line end | insert: `` <end> `` |
 | `goto_first_nonwhitespace` | Goto first non-blank in line | normal: `` gs ``, select: `` gs `` |
 | `trim_selections` | Trim whitespace from selections | normal: `` _ ``, select: `` _ `` |
@@ -218,7 +231,7 @@
 | `remove_primary_selection` | Remove primary selection | normal: `` <A-,> ``, select: `` <A-,> `` |
 | `completion` | Invoke completion popup | insert: `` <C-x> `` |
 | `hover` | Show docs for item under cursor | normal: `` <space>k ``, select: `` <space>k `` |
-| `toggle_comments` | Comment/uncomment selections | normal: `` <C-c> ``, `` <space>c ``, select: `` <C-c> ``, `` <space>c `` |
+| `toggle_comments` | Comment/uncomment selections | normal: `` <C-c> ``, `` <Meta-/> ``, `` <space>c ``, select: `` <C-c> ``, `` <Meta-/> ``, `` <space>c ``, insert: `` <Meta-/> `` |
 | `toggle_line_comments` | Line comment/uncomment selections | normal: `` <space><A-c> ``, select: `` <space><A-c> `` |
 | `toggle_block_comments` | Block comment/uncomment selections | normal: `` <space>C ``, select: `` <space>C `` |
 | `rotate_selections_forward` | Rotate selections forward | normal: `` ) ``, select: `` ) `` |

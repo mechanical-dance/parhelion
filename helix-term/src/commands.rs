@@ -19,6 +19,8 @@ use tui::{
 };
 pub use typed::*;
 
+use crate::ide::commands::*; // ph:
+
 use helix_core::{
     char_idx_at_visual_offset,
     chars::char_is_word,
@@ -464,6 +466,20 @@ impl MappableCommand {
         shrink_view_width, "Shrink focused container width",
         grow_view_height, "Grow focused container height",
         shrink_view_height, "Shrink focused container height",
+        // ph:
+        files_panel, "Open, focus or close the files panel",
+        git_panel, "Open, focus or close the git panel",
+        terminal_panel, "Open, focus or close the terminal panel",
+        problems_panel, "Open, focus or close the problems panel",
+        chat_panel, "Open, focus or close the chat panel",
+        next_panel, "Move focus to the next panel",
+        previous_panel, "Move focus to the previous panel",
+        panel_edge_left, "Move the focused panel's edge left",
+        panel_edge_right, "Move the focused panel's edge right",
+        panel_edge_up, "Move the focused panel's edge up",
+        panel_edge_down, "Move the focused panel's edge down",
+        theme_list, "Open the theme list",
+        copy_path, "Copy the file's path to the clipboard",
         goto_line_start, "Goto line start",
         goto_line_end, "Goto line end",
         goto_column, "Goto column",

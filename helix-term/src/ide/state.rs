@@ -1,0 +1,301 @@
+//! What ph remembers: the theme and panel sizes everywhere, and each project's open panels and
+//! files. `ph` or `ph <folder>` brings a project back; `ph <file>` only opens that file and
+//! leaves the project's memory alone, so using ph to write a commit message can't replace it.
+
+use std::{
+    fs, io,
+    path::{Path, PathBuf},
+};
+
+use helix_core::{coords_at_pos, pos_at_coords, Position, Selection};
+use helix_view::{align_view, editor::Action, theme::Loader, Align, Editor, Theme};
+use serde::{de::DeserializeOwned, Deserialize, Serialize};
+
+use super::{frame::Frame, look};
+
+#[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Project {
+    /// The panels that are open.
+    panels: Vec<String>,
+    /// The file in the focused split.
+    current: usize,
+    files: Vec<File>,
+}
+
+#[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+struct File {
+    path: PathBuf,
+    line: usize,
+    column: usize,
+}
+
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+struct Sizes {
+    left: u16,
+    right: u16,
+    bottom: u16,
+}
+
+/// Something kept in a file, written only when it changed.
+struct Kept<T> {
+    file: PathBuf,
+    saved: Option<T>,
+    now: Option<T>,
+}
+
+impl<T: Clone + PartialEq + Serialize + DeserializeOwned> Kept<T> {
+    fn read(file: PathBuf) -> Self {
+        let saved: Option<T> = fs::read_to_string(&file)
+            .ok()
+            .and_then(|s| toml::from_str(&s).ok());
+        Self {
+            file,
+            now: saved.clone(),
+            saved,
+        }
+    }
+
+    fn save(&mut self) {
+        if self.now == self.saved {
+            return;
+        }
+        let Some(text) = self.now.as_ref().and_then(|v| toml::to_string(v).ok()) else {
+            return;
+        };
+        match write(&self.file, &text) {
+            Ok(()) => self.saved = self.now.clone(),
+            Err(err) => log::warn!("could not write {}: {err}", self.file.display()),
+        }
+    }
+}
+
+fn write(file: &Path, text: &str) -> io::Result<()> {
+    if let Some(dir) = file.parent() {
+        fs::create_dir_all(dir)?;
+    }
+    fs::write(file, text)
+}
+
+/// Does nothing until it is started, so tests never touch the user's files.
+#[derive(Default)]
+pub struct Memory {
+    dir: Option<PathBuf>,
+    sizes: Option<Kept<Sizes>>,
+    /// Only when ph was started for a project.
+    project: Option<Kept<Project>>,
+    theme: Option<String>,
+    _flag: Option<Flag>,
+}
+
+impl Frame {
+    /// Start remembering in `dir`, and take up what was remembered. `project` is the project's
+    /// folder, if ph was started for one.
+    pub fn remember_in(&mut self, dir: PathBuf, project: Option<&Path>) {
+        let sizes = Kept::<Sizes>::read(dir.join("panel-sizes.toml"));
+        if let Some(s) = &sizes.now {
+            self.set_sizes([s.left, s.right, s.bottom]);
+        }
+        let project = project.map(|path| {
+            let name = path.to_string_lossy().replace(['/', '\\', ':'], "%");
+            let kept = Kept::<Project>::read(dir.join("projects").join(name + ".toml"));
+            if let Some(p) = &kept.now {
+                self.reopen(&p.panels);
+            }
+            kept
+        });
+        self.memory = Memory {
+            dir: Some(dir),
+            sizes: Some(sizes),
+            project,
+            theme: None,
+            _flag: Flag::raise(),
+        };
+    }
+
+    /// Open the project's files again. True when there were any.
+    pub fn reopen_files(&self, editor: &mut Editor) -> bool {
+        let Some(project) = self.memory.project.as_ref().and_then(|p| p.now.as_ref()) else {
+            return false;
+        };
+        let mut current = None;
+        for (i, file) in project.files.iter().enumerate() {
+            if !file.path.is_file() {
+                continue;
+            }
+            let Ok(id) = editor.open(&file.path, Action::Load) else {
+                continue;
+            };
+            let view = editor.tree.focus;
+            let doc = doc_mut!(editor, &id);
+            let at = Position::new(file.line, file.column);
+            let at = pos_at_coords(doc.text().slice(..), at, true);
+            doc.set_selection(view, Selection::point(at));
+            if i == project.current || current.is_none() {
+                current = Some(id);
+            }
+        }
+        let Some(id) = current else { return false };
+        editor.switch(id, Action::Replace);
+        let (view, doc) = current!(editor);
+        align_view(doc, view, Align::Center);
+        true
+    }
+
+    /// Note how things are now. Nothing is written yet.
+    pub(super) fn note(&mut self, editor: &Editor) {
+        let Some(dir) = &self.memory.dir else { return };
+        // A theme that is only being looked at isn't the user's choice yet.
+        if editor.last_theme.is_none() {
+            let name = editor.theme.name();
+            if self.memory.theme.as_deref() != Some(name) {
+                // The first one seen is the one ph started with.
+                if self.memory.theme.is_some() {
+                    if let Err(err) = write(&dir.join("last-theme"), name) {
+                        log::warn!("could not remember the theme: {err}");
+                    }
+                }
+                self.memory.theme = Some(name.into());
+            }
+        }
+        let [left, right, bottom] = self.sizes();
+        let panels = self.open_ids();
+        if let Some(kept) = &mut self.memory.sizes {
+            let now = Sizes {
+                left,
+                right,
+                bottom,
+            };
+            kept.now = Some(now);
+        }
+        let Some(kept) = &mut self.memory.project else {
+            return;
+        };
+        let focused = editor
+            .tree
+            .try_get(editor.tree.focus)
+            .map(|v| (v.id, v.doc));
+        let mut now = Project {
+            panels,
+            ..Default::default()
+        };
+        for doc in editor.documents() {
+            let Some(path) = doc.path() else { continue };
+            let selection = focused
+                .and_then(|(view, _)| doc.selections().get(&view))
+                .or_else(|| doc.selections().values().next());
+            let text = doc.text().slice(..);
+            let at = selection.map_or(Position::default(), |s| {
+                coords_at_pos(text, s.primary().cursor(text))
+            });
+            if focused.is_some_and(|(_, id)| id == doc.id()) {
+                now.current = now.files.len();
+            }
+            now.files.push(File {
+                path: path.to_path_buf(),
+                line: at.row,
+                column: at.col,
+            });
+        }
+        kept.now = Some(now);
+    }
+
+    /// Write what changed.
+    pub(super) fn save(&mut self) {
+        if let Some(kept) = &mut self.memory.sizes {
+            kept.save();
+        }
+        if let Some(kept) = &mut self.memory.project {
+            kept.save();
+        }
+    }
+}
+
+impl Drop for Frame {
+    fn drop(&mut self) {
+        self.save();
+    }
+}
+
+/// The theme used last. The first time, the one the old ph used last, else our own.
+pub fn last_theme(loader: &Loader) -> Option<Theme> {
+    let old = helix_loader::cache_dir()
+        .with_file_name("helix")
+        .join("last-theme");
+    [helix_loader::data_dir().join("last-theme"), old]
+        .iter()
+        .filter_map(|file| fs::read_to_string(file).ok())
+        .chain([look::OURS.to_string()])
+        .find_map(|name| look::load(loader, name.trim()))
+}
+
+/// Hammerspoon only sends Cmd+[ and Cmd+] to a ph that has this file, so there is one for as long
+/// as ph runs.
+struct Flag(PathBuf);
+
+impl Flag {
+    fn raise() -> Option<Self> {
+        let session = std::env::var("ZELLIJ_SESSION_NAME").ok()?;
+        let pane = std::env::var("ZELLIJ_PANE_ID").ok()?;
+        let file = helix_loader::cache_dir()
+            .with_file_name("helix-ide")
+            .join("panel-focus")
+            .join(format!("{session}.terminal_{pane}"));
+        write(&file, "").ok()?;
+        Some(Self(file))
+    }
+}
+
+impl Drop for Flag {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.0);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn panels_and_sizes_come_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let here = Path::new("/some/project");
+        let mut f = Frame::default();
+        f.remember_in(dir.path().into(), Some(here));
+        f.reopen(&["files".into(), "terminal".into()]);
+        f.set_sizes([31, 52, 13]);
+        // What `note` does, without an editor.
+        f.memory.sizes.as_mut().unwrap().now = Some(Sizes {
+            left: 31,
+            right: 52,
+            bottom: 13,
+        });
+        f.memory.project.as_mut().unwrap().now = Some(Project {
+            panels: f.open_ids(),
+            ..Default::default()
+        });
+        drop(f);
+
+        let mut f = Frame::default();
+        f.remember_in(dir.path().into(), Some(here));
+        assert_eq!(f.sizes(), [31, 52, 13]);
+        assert_eq!(f.open_ids(), ["files", "terminal"]);
+        // Another project has the same sizes and its own panels; a single file has none.
+        for project in [Some(Path::new("/another")), None] {
+            let mut f = Frame::default();
+            f.remember_in(dir.path().into(), project);
+            assert_eq!(f.sizes(), [31, 52, 13]);
+            assert!(f.open_ids().is_empty());
+        }
+    }
+
+    #[test]
+    fn a_broken_file_is_ignored() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("panel-sizes.toml"), "left = nonsense").unwrap();
+        let mut f = Frame::default();
+        f.remember_in(dir.path().into(), None);
+        assert_eq!(f.sizes(), Frame::default().sizes());
+    }
+}

@@ -118,8 +118,9 @@ fn tags_iter<'a>(
     text: RopeSlice<'a>,
     doc: UriOrDocumentId,
     pattern: Option<&'a rope::Regex>,
+    range: impl std::ops::RangeBounds<u32>, // ph:
 ) -> impl Iterator<Item = Tag> + 'a {
-    let mut tags_iter = syntax.tags(text, loader, ..);
+    let mut tags_iter = syntax.tags(text, loader, range);
 
     iter::from_fn(move || loop {
         let QueryMatchIterEvent::Match(mat) = tags_iter.next()? else {
@@ -179,6 +180,39 @@ fn tags_iter<'a>(
     })
 }
 
+/// ph: the innermost function or type that a line is in, such as `fn main`.
+pub fn enclosing_symbol(doc: &Document, loader: &Loader, line: usize) -> Option<String> {
+    let text = doc.text().slice(..);
+    let from = text.line_to_byte(line.min(text.len_lines().saturating_sub(1))) as u32;
+    let to = (from + 1).min(text.len_bytes() as u32);
+    let id = UriOrDocumentId::Id(doc.id());
+    let tag = tags_iter(doc.syntax()?, loader, text, id, None, from..to)
+        .filter(|tag| {
+            let named_first = || {
+                text.slice(tag.start..)
+                    .chars()
+                    .zip(tag.name.chars())
+                    .all(|(a, b)| a == b)
+            };
+            (tag.start_line..=tag.end_line).contains(&line)
+                && match tag.kind {
+                    TagKind::Function => true,
+                    TagKind::Constant | TagKind::Field | TagKind::Section => false,
+                    // An enum's variants are tagged as structs.
+                    _ => !named_first(),
+                }
+        })
+        .max_by_key(|tag| tag.start)?;
+    let before = text.slice(tag.start..tag.end).to_string();
+    let before = before.split(tag.name.as_str()).next().unwrap_or("");
+    match before.split_whitespace().next_back() {
+        Some(word) if word.chars().all(|c| c.is_ascii_alphabetic()) => {
+            Some(format!("{word} {}", tag.name))
+        }
+        _ => Some(tag.name),
+    }
+}
+
 pub fn syntax_symbol_picker(cx: &mut Context) {
     let doc = doc!(cx.editor);
     let Some(syntax) = doc.syntax() else {
@@ -189,7 +223,14 @@ pub fn syntax_symbol_picker(cx: &mut Context) {
     let doc_id = doc.id();
     let text = doc.text().slice(..);
     let loader = cx.editor.syn_loader.load();
-    let tags = tags_iter(syntax, &loader, text, UriOrDocumentId::Id(doc.id()), None);
+    let tags = tags_iter(
+        syntax,
+        &loader,
+        text,
+        UriOrDocumentId::Id(doc.id()),
+        None,
+        ..,
+    );
 
     let columns = vec![
         PickerColumn::new("kind", |tag: &Tag, _| tag.kind.as_str().into()),
@@ -320,7 +361,14 @@ pub fn syntax_workspace_symbol_picker(cx: &mut Context) {
                 .uri()
                 .map(UriOrDocumentId::Uri)
                 .unwrap_or_else(|| UriOrDocumentId::Id(doc.id()));
-            for tag in tags_iter(syntax, &loader, text.slice(..), uri_or_id, Some(&pattern)) {
+            for tag in tags_iter(
+                syntax,
+                &loader,
+                text.slice(..),
+                uri_or_id,
+                Some(&pattern),
+                ..,
+            ) {
                 if injector.push(tag).is_err() {
                     return async { Ok(()) }.boxed();
                 }
@@ -397,6 +445,7 @@ pub fn syntax_workspace_symbol_picker(cx: &mut Context) {
                             text.slice(..),
                             UriOrDocumentId::Uri(uri),
                             Some(&pattern),
+                            ..,
                         ) {
                             if injector.push(tag).is_err() {
                                 quit = true;

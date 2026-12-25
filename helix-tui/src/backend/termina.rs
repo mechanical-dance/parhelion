@@ -616,6 +616,12 @@ impl Backend for TerminaBackend {
         self.capabilities.theme_mode
     }
 
+    // ph: mixed with to make tints when a theme has no background.
+    fn terminal_background(&self) -> Option<Color> {
+        self.original_background_color
+            .map(|c| Color::Rgb(c.red, c.green, c.blue))
+    }
+
     fn set_background_color(&mut self, color: Option<Color>) -> io::Result<()> {
         if !self.capabilities.dynamic_background_color {
             return Ok(());

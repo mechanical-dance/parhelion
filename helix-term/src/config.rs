@@ -82,6 +82,16 @@ impl Config {
         global: Result<&String, ConfigLoadError>,
         local: Result<String, ConfigLoadError>,
     ) -> Result<Config, ConfigLoadError> {
+        Self::load_over(toml::Value::Table(Default::default()), global, local)
+    }
+
+    /// ph: the same, with editor settings that apply where neither file says otherwise.
+    fn load_over(
+        ours: toml::Value,
+        global: Result<&String, ConfigLoadError>,
+        local: Result<String, ConfigLoadError>,
+    ) -> Result<Config, ConfigLoadError> {
+        let over = |theirs| crate::ide::config::over(ours.clone(), theirs); // ph:
         let global_config: Result<ConfigRaw, ConfigLoadError> =
             global.and_then(|file| toml::from_str(file).map_err(ConfigLoadError::BadConfig));
         let local_config: Result<ConfigRaw, ConfigLoadError> =
@@ -97,11 +107,12 @@ impl Config {
                 }
 
                 let editor = match (global.editor, local.editor) {
-                    (None, None) => helix_view::editor::Config::default(),
+                    // ph: `over` in all three
+                    (None, None) => ours.try_into().map_err(ConfigLoadError::BadConfig)?,
                     (None, Some(val)) | (Some(val), None) => {
-                        val.try_into().map_err(ConfigLoadError::BadConfig)?
+                        over(val).try_into().map_err(ConfigLoadError::BadConfig)?
                     }
-                    (Some(global), Some(local)) => merge_toml_values(global, local, 3)
+                    (Some(global), Some(local)) => over(merge_toml_values(global, local, 3))
                         .try_into()
                         .map_err(ConfigLoadError::BadConfig)?,
                 };
@@ -125,10 +136,11 @@ impl Config {
                 Config {
                     theme: config.theme,
                     keys,
-                    editor: config.editor.map_or_else(
-                        || Ok(helix_view::editor::Config::default()),
-                        |val| val.try_into().map_err(ConfigLoadError::BadConfig),
-                    )?,
+                    // ph: `over`
+                    editor: match config.editor {
+                        None => ours.try_into().map_err(ConfigLoadError::BadConfig)?,
+                        Some(val) => over(val).try_into().map_err(ConfigLoadError::BadConfig)?,
+                    },
                 }
             }
 
@@ -140,13 +152,17 @@ impl Config {
     }
 
     pub fn load_default() -> Result<Config, ConfigLoadError> {
-        let global_config =
-            fs::read_to_string(helix_loader::config_file()).map_err(ConfigLoadError::Error)?;
+        // ph: no config file is an empty one, so our settings still apply
+        let global_config = match fs::read_to_string(helix_loader::config_file()) {
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => String::new(),
+            read => read.map_err(ConfigLoadError::Error)?,
+        };
+        let ours = crate::ide::config::settings();
         let local_config = fs::read_to_string(helix_loader::workspace_config_file())
             .map_err(ConfigLoadError::Error);
 
         let phony_config = ConfigLoadError::Error(IOError::other("hacky placeholder"));
-        let global_parsed = Config::load(Ok(&global_config), Err(phony_config))?;
+        let global_parsed = Config::load_over(ours.clone(), Ok(&global_config), Err(phony_config))?;
 
         // We need to build a transient `WorkspaceTrust` just to ask whether the workspace is
         // trusted enough to load its `.helix/config.toml`. The persisted-trust file on disk is the
@@ -159,7 +175,7 @@ impl Config {
             .query_current(helix_loader::workspace_trust::TrustQuery::LocalConfig)
             .is_trusted()
         {
-            let mut merged = Config::load(Ok(&global_config), local_config)?;
+            let mut merged = Config::load_over(ours, Ok(&global_config), local_config)?;
             // editor.workspace-trust is global/user-scope only. Without this override, a
             // workspace's `.helix/config.toml` could set `level = "insecure"`; once the user trusted
             // *that* workspace, refresh_config would re-load with the override merged in and from

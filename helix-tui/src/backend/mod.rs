@@ -55,4 +55,8 @@ pub trait Backend {
     fn supports_true_color(&self) -> bool;
     fn get_theme_mode(&self) -> Option<helix_view::theme::Mode>;
     fn set_background_color(&mut self, color: Option<Color>) -> io::Result<()>;
+    /// ph: the terminal's own background, if it told us.
+    fn terminal_background(&self) -> Option<Color> {
+        None
+    }
 }

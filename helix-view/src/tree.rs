@@ -1200,7 +1200,11 @@ mod test {
                             1,
                         );
                     }
-                    assert!(if grow { size(&tree) > before } else { size(&tree) < before });
+                    assert!(if grow {
+                        size(&tree) > before
+                    } else {
+                        size(&tree) < before
+                    });
                     let all = Rect::new(3, 2, 120, 60);
                     for (v, _) in tree.views() {
                         assert!(v.area.width >= 2 && v.area.height >= 2, "{:?}", v.area);

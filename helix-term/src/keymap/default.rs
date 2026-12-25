@@ -416,9 +416,11 @@ pub fn default() -> HashMap<Mode, KeyTrie> {
         "home" => goto_line_start,
         "end" => goto_line_end_newline,
     });
-    hashmap!(
+    let mut keys = hashmap!(
         Mode::Normal => normal,
         Mode::Select => select,
         Mode::Insert => insert,
-    )
+    );
+    crate::ide::config::add_keys(&mut keys); // ph:
+    keys
 }

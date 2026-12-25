@@ -1128,9 +1128,14 @@ fn theme(cx: &mut compositor::Context, args: Args, event: PromptEvent) -> anyhow
                 }
                 cx.editor.set_theme(theme)?;
             } else {
-                let name = cx.editor.theme.name().to_string();
-
-                cx.editor.set_status(name);
+                // ph: the theme list, which shows the current one
+                cx.jobs.callback(async {
+                    let open = |editor: &mut Editor, compositor: &mut Compositor| {
+                        let list = crate::ide::themes::ThemeList::new(editor);
+                        compositor.replace_or_push(crate::ide::themes::ID, list);
+                    };
+                    Ok(job::Callback::EditorCompositor(Box::new(open)))
+                });
             }
         }
     };

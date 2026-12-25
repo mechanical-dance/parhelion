@@ -1,0 +1,165 @@
+//! What ph sets differently from Helix: a few editor settings and its own keys. The user's
+//! config.toml wins over both.
+
+use std::collections::HashMap;
+
+use helix_view::document::Mode;
+use toml::Value;
+
+use crate::keymap::{merge_keys, KeyTrie};
+
+/// Only what the look needs.
+const SETTINGS: &str = r#"
+line-number = "relative"
+cursorline = true
+color-modes = true
+gutters = ["spacer", "diagnostics", "line-numbers", "spacer", "diff"]
+
+[statusline]
+left = ["mode", "version-control", "spacer", "file-name", "read-only-indicator", "file-modification-indicator", "diagnostics", "spinner"]
+right = ["selections", "register", "position", "position-percentage", "file-type", "file-encoding"]
+"#;
+
+/// These work in every mode. A panel that has focus lets them through as well.
+const EVERYWHERE: &str = r#"
+F1 = "files_panel"
+F2 = "git_panel"
+F3 = "terminal_panel"
+F4 = "problems_panel"
+F5 = "chat_panel"
+"Cmd-}" = "next_panel"
+"Cmd-{" = "previous_panel"
+"C-S-left" = "panel_edge_left"
+"C-S-right" = "panel_edge_right"
+"C-S-up" = "panel_edge_up"
+"C-S-down" = "panel_edge_down"
+"Cmd-]" = "goto_next_buffer"
+"Cmd-[" = "goto_previous_buffer"
+"Cmd-s" = ":write"
+"Cmd-w" = ":buffer-close"
+"Cmd-/" = "toggle_comments"
+"Cmd-A-l" = ":format"
+"#;
+
+const NORMAL: &str = r#"
+"Cmd-f" = "search"
+space.t = "theme_list"
+"#;
+
+const INSERT: &str = r#"
+"Cmd-f" = ["normal_mode", "search"]
+"#;
+
+pub fn settings() -> Value {
+    toml::from_str(SETTINGS).expect("our settings are valid TOML")
+}
+
+/// `theirs` on top of `ours`. Lists are replaced, not joined.
+pub fn over(ours: Value, theirs: Value) -> Value {
+    match (ours, theirs) {
+        (Value::Table(mut ours), Value::Table(theirs)) => {
+            for (key, value) in theirs {
+                let value = match ours.remove(&key) {
+                    Some(old) => over(old, value),
+                    None => value,
+                };
+                ours.insert(key, value);
+            }
+            Value::Table(ours)
+        }
+        (_, theirs) => theirs,
+    }
+}
+
+/// Add our keys to Helix's.
+pub fn add_keys(keys: &mut HashMap<Mode, KeyTrie>) {
+    let read = |s: &str| toml::from_str::<KeyTrie>(s).expect("our keys are valid");
+    for (mode, more) in [
+        (Mode::Normal, NORMAL),
+        (Mode::Select, NORMAL),
+        (Mode::Insert, INSERT),
+    ] {
+        for part in [EVERYWHERE, more] {
+            merge_keys(keys, HashMap::from([(mode, read(part))]));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::keymap;
+    use helix_view::input::KeyEvent;
+
+    fn command(mode: Mode, keys: &str) -> Option<String> {
+        let keys: Vec<KeyEvent> = keys.split(' ').map(|k| k.parse().unwrap()).collect();
+        match keymap::default()[&mode].search(&keys)? {
+            KeyTrie::MappableCommand(c) => Some(c.name().into()),
+            KeyTrie::Sequence(all) => all.last().map(|c| c.name().into()),
+            KeyTrie::Node(_) => Some("(more keys)".into()),
+        }
+    }
+
+    #[test]
+    fn our_keys_work_in_every_mode() {
+        for mode in [Mode::Normal, Mode::Select, Mode::Insert] {
+            for (key, name) in [
+                ("F1", "files_panel"),
+                ("F5", "chat_panel"),
+                ("Cmd-}", "next_panel"),
+                ("Cmd-[", "goto_previous_buffer"),
+                ("C-S-up", "panel_edge_up"),
+                ("Cmd-s", "write"),
+                ("Cmd-w", "buffer-close"),
+                ("Cmd-f", "search"),
+                ("Cmd-/", "toggle_comments"),
+                ("Cmd-A-l", "format"),
+            ] {
+                assert_eq!(command(mode, key).as_deref(), Some(name), "{mode:?} {key}");
+            }
+        }
+    }
+
+    #[test]
+    fn helix_keys_are_still_there() {
+        for (key, name) in [
+            ("space f", "file_picker"),
+            ("space w r h", "shrink_view_width"),
+            ("C-w r up", "grow_view_height"),
+            ("[ d", "goto_prev_diag"),
+            ("] f", "goto_next_function"),
+            ("] g", "goto_next_change"),
+        ] {
+            assert_eq!(command(Mode::Normal, key).as_deref(), Some(name), "{key}");
+        }
+    }
+
+    /// The plan gives these to the parts that come later.
+    #[test]
+    fn planned_keys_are_free() {
+        for mode in [Mode::Normal, Mode::Insert] {
+            for key in
+                "S-F2 Cmd-A Cmd-d A-S-up Cmd-k Cmd-K Cmd-t Cmd-minus Cmd-= Cmd-_ Cmd-+".split(' ')
+            {
+                assert_eq!(command(mode, key), None, "{mode:?} {key}");
+            }
+        }
+        for key in ["A-b", "A-f", "C-a", "C-e"] {
+            assert_eq!(command(Mode::Insert, key), None, "{key}");
+        }
+        for key in ["space m", "z a", "z f", "z o", "z M", "z R"] {
+            assert_eq!(command(Mode::Normal, key), None, "{key}");
+        }
+    }
+
+    #[test]
+    fn the_users_settings_win() {
+        let theirs = toml::from_str("cursorline = false\n[statusline]\nleft = [\"mode\"]").unwrap();
+        let all = over(settings(), theirs);
+        assert_eq!(all["cursorline"].as_bool(), Some(false));
+        assert_eq!(all["statusline"]["left"].as_array().unwrap().len(), 1);
+        assert_eq!(all["color-modes"].as_bool(), Some(true));
+        let config: helix_view::editor::Config = all.try_into().unwrap();
+        assert!(config.color_modes && !config.cursorline);
+    }
+}

@@ -1,0 +1,98 @@
+# Parhelion's own colours, from the prototype. The ph.* entries set the bars, floats, lines and
+# halo that ph works out for every other theme.
+
+"ui.background" = { bg = "base" }
+"ui.text" = "text"
+"ui.text.focus" = { fg = "text", modifiers = ["bold"] }
+"ui.text.inactive" = "faint"
+"ui.text.directory" = "soft"
+"ui.selection" = { bg = "#3F5866" }
+"ui.selection.primary" = { bg = "#456374" }
+"ui.cursor" = { fg = "base", bg = "#A9B8BD" }
+"ui.cursor.primary" = { fg = "base", bg = "#E4EBEE" }
+"ui.cursor.match" = { bg = "#4E6A79" }
+"ui.linenr" = "#697C86"
+"ui.linenr.selected" = "text"
+"ui.window" = "line"
+"ui.statusline" = "soft"
+"ui.statusline.inactive" = "faint"
+"ui.popup" = { fg = "text", bg = "float" }
+"ui.menu" = { fg = "text", bg = "float" }
+"ui.menu.selected" = { fg = "text", bg = "#3D5767", modifiers = ["bold"] }
+"ui.menu.scroll" = { fg = "line", bg = "float" }
+"ui.help" = { fg = "text", bg = "float" }
+"ui.highlight" = { bg = "#2F4652" }
+"ui.virtual" = "#54707E"
+"ui.virtual.ruler" = { bg = "#2D3F4A" }
+"ui.virtual.inlay-hint" = "faint"
+"ui.virtual.jump-label" = { fg = "yellow", modifiers = ["bold"] }
+
+"ph.soft" = "soft"
+"ph.faint" = "faint"
+"ph.bar" = "#354A56"
+"ph.float" = "float"
+"ph.edge" = "line"
+"ph.shadow" = "#05090C"
+"ph.ring.0" = "#6F7FD8"
+"ph.ring.1" = "#5DB8E0"
+"ph.ring.2" = "#7CCFB0"
+"ph.ring.3" = "#E6CF8C"
+"ph.ring.4" = "#E59A86"
+"ph.ring.5" = "#A67FC4"
+
+"keyword" = "purple"
+"string" = "green"
+"function" = "blue"
+"type" = "yellow"
+"constructor" = "yellow"
+"constant" = "orange"
+"constant.character" = "green"
+"comment" = "#8499A3"
+"variable" = "text"
+"variable.builtin" = "purple"
+"punctuation" = "soft"
+"operator" = "soft"
+"attribute" = "soft"
+"namespace" = "yellow"
+"tag" = "blue"
+"label" = "purple"
+"special" = "blue"
+
+"markup.heading" = "yellow"
+"markup.bold" = { modifiers = ["bold"] }
+"markup.italic" = { modifiers = ["italic"] }
+"markup.strikethrough" = { modifiers = ["crossed_out"] }
+"markup.link.url" = { fg = "blue", underline = { style = "line" } }
+"markup.link.text" = "purple"
+"markup.raw" = "green"
+"markup.quote" = "soft"
+
+"diff.plus" = "green"
+"diff.delta" = "blue"
+"diff.minus" = "red"
+
+"error" = "red"
+"warning" = "warn"
+"info" = "blue"
+"hint" = "faint"
+"diagnostic.error" = { underline = { color = "red", style = "curl" } }
+"diagnostic.warning" = { underline = { color = "warn", style = "curl" } }
+"diagnostic.info" = { underline = { color = "blue", style = "curl" } }
+"diagnostic.hint" = { underline = { color = "faint", style = "curl" } }
+"diagnostic.unnecessary" = { modifiers = ["dim"] }
+"diagnostic.deprecated" = { modifiers = ["crossed_out"] }
+
+[palette]
+base = "#263640"
+float = "#2D3F4A"
+line = "#65808E"
+text = "#F0F5F7"
+soft = "#C3D0D5"
+faint = "#8DA2AC"
+blue = "#7CCBF5"
+green = "#95DDBB"
+yellow = "#F0D88F"
+orange = "#F2BC96"
+purple = "#C5ABE8"
+red = "#F29A8E"
+warn = "#F0D88F"

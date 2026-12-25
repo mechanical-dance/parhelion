@@ -1,0 +1,261 @@
+//! Drawing the frame: title rows, the lines between the panels with the halo moving along them,
+//! and the hint line. Helix draws its splits and their status lines itself.
+
+use helix_view::{
+    document::{Mode, SCRATCH_BUFFER_NAME},
+    graphics::{Modifier, Rect},
+    Editor,
+};
+use tui::buffer::Buffer as Surface;
+
+use super::{
+    frame::{place, Frame, Hit},
+    look::{dress, Look},
+    paint::*,
+    panel::Side,
+};
+use crate::compositor::Context;
+
+impl Frame {
+    /// Before Helix draws: settle the layout and return the area for its splits.
+    pub fn begin(&mut self, screen: Rect, cx: &mut Context) -> Rect {
+        dress(&mut cx.editor.theme, self.terminal);
+        // A command started from a panel took the editor somewhere, so go there too.
+        if self.leaving.is_some() && self.leaving != place(cx.editor) {
+            self.set_focus(None);
+        }
+        self.set_screen(screen);
+        if self.tick() {
+            helix_event::request_redraw();
+        }
+        self.note(cx.editor);
+        self.areas().splits
+    }
+
+    /// After Helix has drawn its splits: everything around them.
+    pub fn draw(&mut self, surface: &mut Surface, cx: &mut Context) {
+        let look = Look::of(&cx.editor.theme);
+        let mut p = Paint::new(surface, look);
+        self.hits.clear();
+        if self.focus().is_some() {
+            rest(&mut p, cx.editor);
+        }
+        self.draw_files(&mut p, cx.editor);
+        for side in Side::ALL {
+            self.draw_panel(side, &mut p, cx);
+        }
+        self.draw_lines(&mut p);
+        // Helix's messages take the hint's place.
+        let hint = match cx.editor.status_msg {
+            Some(_) => String::new(),
+            None => self.hint(cx.editor),
+        };
+        p.hint(&hint);
+    }
+
+    fn title_row(&self, p: &mut Paint, row: Rect, lit: f32) {
+        p.fill(row, mix(p.look.bar, p.look.accent, lit * 0.12));
+    }
+
+    /// Open files, in the editor's own title row. The current one shares the page's colour.
+    fn draw_files(&mut self, p: &mut Paint, editor: &Editor) {
+        let row = self.areas().title;
+        if row.area() == 0 {
+            return;
+        }
+        let look = p.look;
+        self.title_row(p, row, self.lit[3]);
+        let current = view!(editor).doc;
+        let files: Vec<_> = editor
+            .documents()
+            .map(|doc| {
+                let name = doc.path().and_then(|p| p.file_name());
+                let name = name.map_or(SCRATCH_BUFFER_NAME.into(), |n| n.to_string_lossy());
+                let wide = width(&name) + 2 + 2 * doc.is_modified() as u16;
+                (doc.id(), name, wide, doc.is_modified())
+            })
+            .collect();
+        // Leave out files from the left until the current one fits.
+        let room = row.width.saturating_sub(1) as u32;
+        let at = files.iter().position(|f| f.0 == current).unwrap_or(0);
+        let mut from = 0;
+        while from < at && files[from..=at].iter().map(|f| f.2 as u32).sum::<u32>() > room {
+            from += 1;
+        }
+        let mut x = row.x + 1;
+        for (id, name, wide, changed) in &files[from..] {
+            let on = *id == current;
+            let tab = Rect::new(x, row.y, *wide, 1).intersection(row);
+            if tab.width < *wide && !on {
+                break;
+            }
+            if on {
+                p.fill(tab, look.base);
+            }
+            let ink = if on { look.text } else { look.soft };
+            let end = p.put(x + 1, row.y, tab.right(), name, text(ink, on));
+            if *changed {
+                p.put(end + 1, row.y, tab.right(), "•", text(look.warn, false));
+            }
+            self.hits.push((tab, Hit::File(*id)));
+            x = tab.right();
+        }
+        let inside = self.enclosing(editor);
+        if !inside.is_empty() && x + width(inside) + 3 < row.right() {
+            p.right(row.right() - 1, row.y, inside, text(look.dim, false));
+        }
+    }
+
+    /// The function or type the cursor is in. Looked up again only when the cursor changes line.
+    fn enclosing(&mut self, editor: &Editor) -> &str {
+        let (view, doc) = current_ref!(editor);
+        let text = doc.text().slice(..);
+        let line = doc.selection(view.id).primary().cursor_line(text);
+        let key = Some((doc.id(), doc.version(), line));
+        if self.inside.0 != key {
+            let loader = editor.syn_loader.load();
+            let name = crate::commands::syntax::enclosing_symbol(doc, &loader, line);
+            self.inside = (key, name.unwrap_or_default());
+        }
+        &self.inside.1
+    }
+
+    fn draw_panel(&mut self, side: Side, p: &mut Paint, cx: &mut Context) {
+        let (Some(area), Some(shown)) = (self.areas().side(side), self.shown(side)) else {
+            return;
+        };
+        let look = p.look;
+        let focused = self.focus() == Some(side);
+        let lit = self.lit[side as usize];
+        p.fill(area, look.base);
+        self.title_row(p, area.with_height(1), lit);
+
+        let dim = text(look.dim, false);
+        let end = area.right();
+        let tabs: Vec<usize> = (0..self.panels.len())
+            .filter(|&i| self.panels[i].side() == side)
+            .collect();
+        let mut x = area.x + 1;
+        for &i in &tabs {
+            let panel = &self.panels[i];
+            let from = x;
+            x = p.put(x, area.y, end, panel.key(), dim) + 1;
+            // A panel alone on its side shows focus by its name; among others, which one it is.
+            let name = if tabs.len() == 1 {
+                text(mix(look.soft, look.text, lit), lit > 0.5)
+            } else if i == shown {
+                text(look.text, true)
+            } else {
+                text(look.soft, false)
+            };
+            x = p.put(x, area.y, end, panel.name(), name);
+            if let Some(note) = panel.note() {
+                x = p.put(x + 1, area.y, end, &note, dim);
+            }
+            let tab = Rect::new(from, area.y, x.saturating_sub(from), 1);
+            self.hits.push((tab.intersection(area), Hit::Panel(i)));
+            x += 2;
+        }
+        self.panels[shown].draw(area.clip_top(1), focused, p, cx);
+    }
+
+    /// One line between neighbouring panels. The halo lights the lines around the focused panel
+    /// and moves along them.
+    fn draw_lines(&self, p: &mut Paint) {
+        let (look, areas) = (p.look, self.areas());
+        let [hx, hy, hw, hh] = self.halo.unwrap_or_default();
+        let screen = self.screen();
+        let (w, h) = (screen.width as f32, screen.height as f32 * 2.0);
+        let line = |p: &mut Paint, x: u16, y: u16, symbol: &str| {
+            let (px, py) = (x as f32 + 0.5, y as f32 * 2.0 + 1.0);
+            let d = round_box(
+                px - hx - hw / 2.0,
+                py - hy - hh / 2.0,
+                hw / 2.0,
+                hh / 2.0,
+                1.0,
+            );
+            let d = (d - 1.0).max(0.0);
+            let ring = around(&look.ring, 0.17 + px / w * 0.35 + py / h * 0.24);
+            let glow = mix(ring, look.accent, 0.4);
+            p.fill(Rect::new(x, y, 1, 1), look.base);
+            p.set(
+                x,
+                y,
+                symbol,
+                mix(look.line(), glow, 0.85 * (-d / 5.0).exp()),
+            );
+        };
+        let bottom = areas.side(Side::Bottom);
+        if let Some(b) = bottom {
+            for x in b.x..b.right() {
+                line(p, x, b.y - 1, "─");
+            }
+        }
+        for (side, x) in [
+            (Side::Left, areas.splits.x.wrapping_sub(1)),
+            (Side::Right, areas.splits.right()),
+        ] {
+            let Some(r) = areas.side(side) else { continue };
+            for y in r.y..r.bottom() {
+                line(p, x, y, "│");
+            }
+            if bottom.is_some() {
+                line(p, x, r.bottom(), "┴");
+            }
+        }
+    }
+
+    /// What the focused thing can do.
+    fn hint(&self, editor: &Editor) -> String {
+        if editor.autoinfo.is_some() {
+            return "esc never mind".into();
+        }
+        if let Some(i) = self.focus().and_then(|side| self.shown(side)) {
+            let panel = &self.panels[i];
+            return format!("{}  {} close", panel.hints(), panel.key());
+        }
+        match editor.mode() {
+            Mode::Normal => "space menu  g go to  [ ] jump  i type  : command  F1–F5 panels",
+            Mode::Insert => "esc back to normal  tab indent",
+            Mode::Select => "esc back to normal  hjkl select more  y copy  d delete",
+        }
+        .into()
+    }
+}
+
+/// The editor while a panel has focus: the cursor's line and the cursor stay visible, but faint.
+fn rest(p: &mut Paint, editor: &Editor) {
+    let look = p.look;
+    let (view, doc) = current_ref!(editor);
+    let status = Rect::new(
+        view.area.x,
+        view.area.bottom().saturating_sub(1),
+        view.area.width,
+        1,
+    );
+    // The mode is there, only not lit.
+    let quiet = ink(look.dim);
+    for x in status.x..status.right() {
+        if let Some(cell) = p.surface.get_mut(x, status.y) {
+            if cell.modifier.contains(Modifier::BOLD) {
+                cell.set_fg(quiet);
+            }
+        }
+    }
+    let text = doc.text().slice(..);
+    let cursor = doc.selection(view.id).primary().cursor(text);
+    let Some(at) = view.screen_coords_at_pos(doc, text, cursor) else {
+        return;
+    };
+    let inner = view.inner_area(doc);
+    let y = inner.y + at.row as u16;
+    if editor.config().cursorline {
+        let row = Rect::new(view.area.x, y, view.area.width, 1);
+        p.lift(row, mix(look.base, look.accent, 0.04));
+    }
+    if (at.col as u16) < inner.width {
+        let cell = Rect::new(inner.x + at.col as u16, y, 1, 1);
+        p.tint(cell, look.cursor, 0.35);
+    }
+}

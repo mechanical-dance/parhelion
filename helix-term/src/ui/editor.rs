@@ -37,13 +37,15 @@ use tui::{buffer::Buffer as Surface, text::Span};
 
 pub struct EditorView {
     pub keymaps: Keymaps,
-    on_next_key: Option<(OnKeyCallback, OnKeyCallbackKind)>,
+    pub(crate) on_next_key: Option<(OnKeyCallback, OnKeyCallbackKind)>,
     pseudo_pending: Vec<KeyEvent>,
     pub(crate) last_insert: (commands::MappableCommand, Vec<InsertEvent>),
     pub(crate) completion: Option<Completion>,
     spinners: ProgressSpinners,
     /// Tracks if the terminal window is focused by reaction to terminal focus events
     terminal_focused: bool,
+    /// ph: the panels around the splits
+    pub frame: crate::ide::Frame,
 }
 
 #[derive(Debug, Clone)]
@@ -67,6 +69,7 @@ impl EditorView {
             completion: None,
             spinners: ProgressSpinners::default(),
             terminal_focused: true,
+            frame: Default::default(),
         }
     }
 
@@ -242,7 +245,8 @@ impl EditorView {
             .clip_bottom(1); // -1 from bottom to remove commandline
 
         let mut context =
-            statusline::RenderContext::new(editor, doc, view, is_focused, &self.spinners);
+            // ph: the last used split keeps its mode while a panel has focus
+            statusline::RenderContext::new(editor, doc, view, view.id == editor.tree.focus, &self.spinners);
 
         statusline::render(&mut context, statusline_area, surface);
     }
@@ -1187,7 +1191,7 @@ impl EditorView {
     /// must be called whenever the editor processed input that
     /// is not a `KeyEvent`. In these cases any pending keys/on next
     /// key callbacks must be canceled.
-    fn handle_non_key_input(&mut self, cxt: &mut commands::Context) {
+    pub(crate) fn handle_non_key_input(&mut self, cxt: &mut commands::Context) {
         cxt.editor.status_msg = None;
         cxt.editor.reset_idle_timer();
         // HACKS: create a fake key event that will never trigger any actual map
@@ -1459,6 +1463,10 @@ impl Component for EditorView {
         event: &Event,
         context: &mut crate::compositor::Context,
     ) -> EventResult {
+        // ph: the frame and its panels come first
+        if let Some(result) = self.frame_event(event, context) {
+            return result;
+        }
         let mut cx = commands::Context {
             editor: context.editor,
             count: None,
@@ -1627,35 +1635,23 @@ impl Component for EditorView {
         surface.set_style(area, cx.editor.theme.get("ui.background"));
         let config = cx.editor.config();
 
-        // check if bufferline should be rendered
-        use helix_view::editor::BufferLine;
-        let use_bufferline = match config.bufferline {
-            BufferLine::Always => true,
-            BufferLine::Multiple if cx.editor.documents.len() > 1 => true,
-            _ => false,
-        };
-
-        // -1 for commandline and -1 for bufferline
-        let mut editor_area = area.clip_bottom(1);
-        if use_bufferline {
-            editor_area = editor_area.clip_top(1);
-        }
+        // ph: the panels, title rows and hint line take their share; our title row lists the open
+        // files, so there is no bufferline
+        let editor_area = self.frame.begin(area, cx);
 
         // if the terminal size suddenly changed, we need to trigger a resize
         cx.editor.resize(editor_area);
 
-        if use_bufferline {
-            Self::render_bufferline(cx.editor, area.with_height(1), surface);
-        }
-
         for (view, is_focused) in cx.editor.tree.views() {
             let doc = cx.editor.document(view.doc).unwrap();
-            self.render_view(cx.editor, doc, view, area, surface, is_focused);
+            let is_focused = is_focused && self.frame.focus().is_none(); // ph:
+            self.render_view(cx.editor, doc, view, editor_area, surface, is_focused);
         }
+        self.frame.draw(surface, cx); // ph:
 
         if config.auto_info {
-            if let Some(mut info) = cx.editor.autoinfo.take() {
-                info.render(area, surface, cx);
+            if let Some(info) = cx.editor.autoinfo.take() {
+                self.draw_key_menu(&info, surface, cx.editor); // ph:
                 cx.editor.autoinfo = Some(info)
             }
         }
@@ -1693,6 +1689,16 @@ impl Component for EditorView {
                 disp.push_str(&key.key_sequence_format());
             }
             let style = cx.editor.theme.get("ui.text");
+            // ph: keep the hint line clear of the keys typed so far
+            if !disp.is_empty() {
+                let keys = Rect::new(
+                    area.right() - key_width - 1,
+                    area.bottom() - 1,
+                    key_width + 1,
+                    1,
+                );
+                surface.clear_with(keys, cx.editor.theme.get("ui.background"));
+            }
             let macro_width = if cx.editor.macro_recording.is_some() {
                 3
             } else {
@@ -1742,6 +1748,10 @@ impl Component for EditorView {
     }
 
     fn cursor(&self, _area: Rect, editor: &Editor) -> (Option<Position>, CursorKind) {
+        // ph: a panel that has focus has the cursor
+        if let Some(cursor) = self.frame.cursor() {
+            return cursor;
+        }
         match editor.cursor() {
             // all block cursors are drawn manually
             (pos, CursorKind::Block) => {
@@ -1757,7 +1767,7 @@ impl Component for EditorView {
     }
 }
 
-fn canonicalize_key(key: &mut KeyEvent) {
+pub(crate) fn canonicalize_key(key: &mut KeyEvent) {
     if let KeyEvent {
         code: KeyCode::Char(_),
         modifiers: _,
