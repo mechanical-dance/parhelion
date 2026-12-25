@@ -15,3 +15,8 @@ rustflags = ["--cfg", "tokio_unstable", "-C", "target-feature=-crt-static"]
 xtask = "run --package xtask --"
 integration-test = "test --features integration --profile integration --workspace --test integration"
 
+
+# ph: a ph built here finds this checkout's runtime (themes, queries, grammars) without a link in
+# its config directory. HELIX_RUNTIME and ~/.config/parhelion/runtime still come first.
+[env]
+HELIX_DEFAULT_RUNTIME = { value = "runtime", relative = true }
