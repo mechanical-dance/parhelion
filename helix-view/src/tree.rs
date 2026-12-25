@@ -772,15 +772,17 @@ impl Tree {
             let diff = diff * count as f64;
 
             let min = 0.05;
-            let max = 1.0 - ((container.children.len() - 1) as f64 * min);
-
             let bounds = &mut container.children.bounds;
-            if bounds[idx].portion <= min && bounds[idx].portion >= max {
-                return;
-            }
+
+            // ph: grow only by what the neighbours can give, so none is squeezed to nothing.
+            let spare = |i: usize| bounds.get(i).map(|b| (b.portion - min).max(0.0));
+            let give = match (idx.checked_sub(1).and_then(spare), spare(idx + 1)) {
+                (Some(prev), Some(next)) => 2.0 * prev.min(next),
+                (one, other) => one.or(other).unwrap_or(0.0),
+            };
 
             let portion = bounds[idx].portion;
-            bounds[idx].portion = f64::clamp(portion + diff, min, max);
+            bounds[idx].portion = (portion + diff.min(give)).max(min.min(portion));
 
             let diff = bounds[idx].portion - portion;
             if let Some(prev) = idx.checked_sub(1) {
@@ -1166,5 +1168,67 @@ mod test {
                 .map(|(view, _)| view.area.width)
                 .collect::<Vec<_>>()
         );
+    }
+
+    // ph: resizing must never squeeze a split to nothing or push one off the screen.
+    #[test]
+    fn resizing_leaves_every_split_some_room() {
+        for layout in [Layout::Vertical, Layout::Horizontal] {
+            let mut tree = Tree::new(Rect::new(3, 2, 120, 60));
+            tree.insert(View::new(DocumentId::default(), GutterConfig::default()));
+            for _ in 0..2 {
+                let view = View::new(DocumentId::default(), GutterConfig::default());
+                tree.split(view, layout);
+            }
+            let first: Vec<_> = tree.views().map(|(v, _)| v.id).collect();
+            for id in first {
+                for resize in [Resize::Grow, Resize::Shrink, Resize::Grow] {
+                    tree.focus = id;
+                    let grow = matches!(resize, Resize::Grow);
+                    let size = |tree: &Tree| match layout {
+                        Layout::Vertical => tree.get(id).area.width,
+                        Layout::Horizontal => tree.get(id).area.height,
+                    };
+                    let before = size(&tree);
+                    for _ in 0..80 {
+                        tree.resize_view(
+                            if grow { Resize::Grow } else { Resize::Shrink },
+                            match layout {
+                                Layout::Vertical => Dimension::Width,
+                                Layout::Horizontal => Dimension::Height,
+                            },
+                            1,
+                        );
+                    }
+                    assert!(if grow { size(&tree) > before } else { size(&tree) < before });
+                    let all = Rect::new(3, 2, 120, 60);
+                    for (v, _) in tree.views() {
+                        assert!(v.area.width >= 2 && v.area.height >= 2, "{:?}", v.area);
+                        assert_eq!(v.area.intersection(all), v.area);
+                    }
+                }
+            }
+        }
+    }
+
+    // ph: a panel can leave the splits almost no room.
+    #[test]
+    fn splits_stay_inside_a_squeezed_container() {
+        for (w, h) in [(0, 0), (1, 1), (2, 3), (5, 1), (9, 4)] {
+            let mut tree = Tree::new(Rect::new(30, 1, 90, 40));
+            tree.insert(View::new(DocumentId::default(), GutterConfig::default()));
+            for i in 0..6 {
+                let view = View::new(DocumentId::default(), GutterConfig::default());
+                let layout = [Layout::Vertical, Layout::Horizontal][i % 2];
+                tree.split(view, layout);
+            }
+            let all = Rect::new(30, 1, w, h);
+            tree.resize(all);
+            tree.resize_view(Resize::Grow, Dimension::Width, 3);
+            tree.resize_view(Resize::Shrink, Dimension::Height, 3);
+            for (v, _) in tree.views() {
+                assert!(v.area.right() <= all.right() && v.area.bottom() <= all.bottom());
+            }
+        }
     }
 }
