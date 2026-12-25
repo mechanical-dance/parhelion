@@ -769,14 +769,18 @@ pub(crate) fn code_actions_for_range(
 }
 
 // ph:
-/// The job behind `:fix-all`: the servers' `source.fixAll` actions, the same step
-/// `code-actions-on-save` runs, but on demand.
-pub fn fix_all_job(doc_id: DocumentId, tail: Option<Job>) -> Option<Job> {
-    code_action_on_save_step(
-        doc_id,
-        VecDeque::from([CodeActionKind::SOURCE_FIX_ALL]),
-        tail,
-    )
+/// The job behind `:fix-all`: the `source.fixAll` actions of each of the document's language
+/// servers in turn, the same step `code-actions-on-save` runs, but on demand.
+pub fn fix_all_job(editor: &Editor, doc_id: DocumentId, tail: Option<Job>) -> Option<Job> {
+    let doc = editor.documents.get(&doc_id)?;
+    let servers: Vec<_> = doc
+        .language_servers_with_feature(LanguageServerFeature::CodeAction)
+        .map(|server| server.id())
+        .collect();
+    servers.into_iter().rev().fold(tail, |tail, server| {
+        let kinds = VecDeque::from([CodeActionKind::SOURCE_FIX_ALL]);
+        code_action_on_save_step(doc_id, kinds, tail, Some(server))
+    })
 }
 
 /// Build the job chain that runs a document's configured `code-actions-on-save`
@@ -795,7 +799,7 @@ pub fn code_actions_on_save(
         return tail;
     };
     let kinds: VecDeque<CodeActionKind> = kinds.into_iter().map(CodeActionKind::from).collect();
-    code_action_on_save_step(doc_id, kinds, tail)
+    code_action_on_save_step(doc_id, kinds, tail, None)
 }
 
 /// One link of the on-save chain: request the next kind's actions on the current
@@ -806,6 +810,7 @@ fn code_action_on_save_step(
     doc_id: DocumentId,
     mut kinds: VecDeque<CodeActionKind>,
     tail: Option<Job>,
+    only: Option<LanguageServerId>, // ph: ask this server, not the first that answers
 ) -> Option<Job> {
     let Some(kind) = kinds.pop_front() else {
         // All kinds applied. Fall through to auto-format / save.
@@ -823,9 +828,9 @@ fn code_action_on_save_step(
             CodeActionTriggerKind::INVOKED,
         )
         .into_iter()
-        .next() else {
+        .find(|(_, id)| only.is_none_or(|only| only == *id)) else {
             // No server offers this kind for the document: skip to the next.
-            return code_action_on_save_step(doc_id, kinds, tail);
+            return code_action_on_save_step(doc_id, kinds, tail, only);
         };
         let language_server = editor.language_servers.get_by_id(ls_id)?.clone();
 
@@ -860,7 +865,7 @@ fn code_action_on_save_step(
                         log::error!("code-actions-on-save: failed to apply edit: {err:?}");
                     }
                 }
-                code_action_on_save_step(doc_id, kinds, tail)
+                code_action_on_save_step(doc_id, kinds, tail, only)
             };
             Ok(Callback::Followup(Box::new(apply)))
         };

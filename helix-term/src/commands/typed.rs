@@ -1825,7 +1825,7 @@ pub fn fix_all_file(editor: &mut Editor, jobs: &mut crate::job::Jobs) {
         )))
     })
     .wait_before_exiting();
-    if let Some(job) = super::lsp::fix_all_job(doc_id, Some(format_after)) {
+    if let Some(job) = super::lsp::fix_all_job(editor, doc_id, Some(format_after)) {
         jobs.add(job);
     }
 }

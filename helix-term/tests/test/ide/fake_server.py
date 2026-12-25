@@ -8,6 +8,8 @@ import json
 import sys
 
 documents = {}
+# With "quiet" it has nothing to say and nothing to fix, like a server that only checks types.
+quiet = sys.argv[1:] == ["quiet"]
 
 
 def read():
@@ -54,6 +56,8 @@ def problems(text):
 
 
 def publish(uri):
+    if quiet:
+        return
     send(
         {
             "method": "textDocument/publishDiagnostics",
@@ -63,6 +67,8 @@ def publish(uri):
 
 
 def actions(uri, asked, only):
+    if quiet:
+        return []
     lines = documents[uri].split("\n")
     if only and "source.fixAll" in only:
         edits = [

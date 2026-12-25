@@ -23,13 +23,23 @@ fn server() -> helix_core::syntax::Loader {
         r#"
         [language-server.ph-fake]
         command = "python3"
-        args = [{:?}]
+        args = [{0:?}]
 
         [[language]]
         name = "phfake"
         scope = "source.phfake"
         file-types = ["phfake"]
         language-servers = ["ph-fake"]
+
+        [language-server.ph-quiet]
+        command = "python3"
+        args = [{0:?}, "quiet"]
+
+        [[language]]
+        name = "phpair"
+        scope = "source.phpair"
+        file-types = ["phpair"]
+        language-servers = ["ph-quiet", "ph-fake"]
         "#,
         script.display().to_string()
     )))
@@ -265,6 +275,23 @@ async fn the_commands_work_without_the_panel() -> anyhow::Result<()> {
     ph.keys(":fix-all<ret>").await;
     ph.until("the fix", |ph| ph.text().contains("good three"))
         .await;
+    Ok(())
+}
+
+/// For Python the user has a type checker first and a linter with the fixes second.
+#[tokio::test(flavor = "multi_thread")]
+async fn fix_all_asks_every_server() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let file = dir.path().join("one.phpair");
+    std::fs::write(&file, ONE)?;
+    let app = AppBuilder::new().with_file(file, None);
+    let mut ph = Ph::with(app, config(""), 100, 30).await;
+    ph.see("●2 ●1").await;
+    ph.keys("<F4>f").await;
+    ph.until("the fixes", |ph| {
+        ph.text().contains("good one") && ph.text().contains("good three")
+    })
+    .await;
     Ok(())
 }
 
