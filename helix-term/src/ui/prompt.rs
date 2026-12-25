@@ -460,6 +460,13 @@ impl Prompt {
                     completion_color.patch(completion.style)
                 };
 
+                // ph: tint the whole entry, as in a list
+                if is_selected {
+                    let x = area.x + col * (1 + col_width);
+                    let entry = Rect::new(x, area.y + row, col_width, 1).intersection(area);
+                    surface.set_style(entry, selected_color);
+                }
+
                 surface.set_stringn(
                     area.x + col * (1 + col_width),
                     area.y + row,
@@ -502,7 +509,7 @@ impl Prompt {
 
             let block = Block::bordered()
                 // .title(self.title.as_str())
-                .border_style(background);
+                .border_style(theme.get("ui.window")); // ph: quiet lines, as between panels
 
             let inner = block.inner(area).inner(Margin::horizontal(1));
 

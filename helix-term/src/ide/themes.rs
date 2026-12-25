@@ -267,11 +267,7 @@ impl Component for ThemeList {
                 p.tint(at, look.accent, 0.15);
             }
             p.right(end, y, row.kind, faint);
-            let ink = if on {
-                look.text
-            } else {
-                mix(look.soft, look.text, 0.4)
-            };
+            let ink = if on { look.text } else { look.row() };
             let stop = end.saturating_sub(width(row.kind) + 1);
             p.put(list.x + 2, y, stop, &row.name, text(ink, on));
         }

@@ -7,7 +7,7 @@ use crate::{
     ctrl,
     ide::{
         look::Look,
-        paint::{self, mix, Paint},
+        paint::{self, Paint},
     },
     key, shift,
     ui::{
@@ -698,7 +698,7 @@ impl<T: 'static + Send + Sync, D: 'static + Send + Sync> Picker<T, D> {
         // ph: the prototype's list: flat, no boxes, the chosen row tinted. `render` draws the frame.
         let look = Look::of(&cx.editor.theme);
         let faint = paint::text(look.faint, false);
-        let text_style = paint::text(mix(look.soft, look.text, 0.4), false);
+        let text_style = paint::text(look.row(), false);
         let selected = paint::text(look.text, true);
         let highlight_style = cx.editor.theme.get("special").add_modifier(Modifier::BOLD);
 

@@ -3396,7 +3396,7 @@ pub const TYPABLE_COMMAND_LIST: &[TypableCommand] = &[
     TypableCommand {
         name: "theme",
         aliases: &[],
-        doc: "Change the editor theme (show current theme if no name specified).",
+        doc: "Change the editor theme (opens the theme list if no name specified).",
         fun: theme,
         completer: CommandCompleter::positional(&[completers::theme]),
         signature: Signature {

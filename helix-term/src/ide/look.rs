@@ -129,6 +129,15 @@ impl Look {
         mix(self.base, self.bar, 0.7)
     }
 
+    /// A row in a list or menu. The chosen one has `text`, bold, on `chosen`.
+    pub fn row(&self) -> C {
+        mix(self.soft, self.text, 0.4)
+    }
+
+    pub fn chosen(&self) -> C {
+        mix(self.float, self.accent, 0.15)
+    }
+
     /// The colour of a line between panels that the halo doesn't reach.
     pub fn line(&self) -> C {
         mix(self.base, self.edge, 0.7)
@@ -145,8 +154,8 @@ pub fn is_light(t: &Theme) -> bool {
     }
 }
 
-/// Give Helix's own bars, split lines and cursor line our look, so its drawing code can stay as
-/// it is. Does nothing to a theme that already has it.
+/// Give Helix's own bars, split lines, cursor line, menus and popups our look, so its drawing code
+/// can stay as it is. Does nothing to a theme that already has it.
 pub fn dress(t: &mut Theme, terminal: Option<C>) {
     if t.try_get_exact(&format!("{RAW}ui.window")).is_some() {
         return;
@@ -156,6 +165,7 @@ pub fn dress(t: &mut Theme, terminal: Option<C>) {
     }
     let look = Look::of(t);
     let bar = Style::default().bg(ink(look.status_bar()));
+    let float = |c: C| Style::default().fg(ink(c)).bg(ink(look.float));
     let mode = |c: C| bar.fg(ink(c)).add_modifier(Modifier::BOLD);
     for (scope, style) in [
         (
@@ -168,6 +178,15 @@ pub fn dress(t: &mut Theme, terminal: Option<C>) {
         ("ui.statusline.insert", mode(look.added)),
         ("ui.statusline.select", mode(look.mine)),
         ("ui.window", Style::default().fg(ink(look.line()))),
+        ("ui.menu", float(look.row())),
+        (
+            "ui.menu.selected",
+            text(look.text, true).bg(ink(look.chosen())),
+        ),
+        ("ui.menu.scroll", float(look.edge)),
+        ("ui.popup", float(look.text)),
+        ("ui.popup.info", float(look.text)),
+        ("ui.help", float(look.soft)),
     ] {
         let was = t.try_get_exact(scope).unwrap_or_default();
         t.set_ui(&format!("{RAW}{scope}"), was);
@@ -238,6 +257,22 @@ mod tests {
             raw(&t, "ui.statusline").unwrap(),
             "the status line wears our bar"
         );
+    }
+
+    /// Menus, popups and help get their colours from the look in every kind of theme.
+    #[test]
+    fn menus_look_like_our_lists() {
+        for n in ["nyxvamp-transparent", "catppuccin_mocha", "github_light"] {
+            let mut t = load(&loader(), n).unwrap();
+            dress(&mut t, None);
+            let l = Look::of(&t);
+            for scope in ["ui.menu", "ui.popup", "ui.help"] {
+                assert_eq!(t.get(scope).bg, Some(ink(l.float)), "{n} {scope}");
+            }
+            let chosen = t.get("ui.menu.selected");
+            assert_eq!(chosen.bg, Some(ink(l.chosen())), "{n}");
+            assert_eq!(chosen.fg, Some(ink(l.text)), "{n}");
+        }
     }
 
     #[test]
