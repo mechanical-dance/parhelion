@@ -304,7 +304,7 @@ impl Problems {
         let rows = rows(files, &self.folded);
         let fold = |open: bool| Item::panel(if open { "Fold" } else { "Unfold" }, "tab", "fold");
         let fix_file = Item::panel("Fix all in this file", "f", "fix_file");
-        let fold_all = Item::panel("Fold or unfold all", "S-tab", "fold_all");
+        let fold_all = Item::panel("Fold or unfold all", "shift+tab", "fold_all");
         match rows.get(self.at) {
             Some(Row::Problem(..)) => vec![
                 Item::panel("Go there", "enter", "jump"),
