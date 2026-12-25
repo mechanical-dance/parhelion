@@ -6,7 +6,7 @@ use helix_view::{
 };
 use tui::buffer::Buffer as Surface;
 
-use super::{look::Look, paint::*};
+use super::{look::Look, paint::*, panel::Reply};
 use crate::{
     commands::{self, MappableCommand},
     compositor::{Component, Compositor, Context, Event, EventResult},
@@ -174,8 +174,11 @@ impl ContextMenu {
                 Run::Command(command) => execute(&command, compositor, cx),
                 Run::Panel(name) => {
                     let view = compositor.find::<EditorView>();
-                    if let Some(panel) = view.and_then(|v| v.frame.focused_panel()) {
-                        panel.act(name, cx);
+                    if let Some(view) = view {
+                        let reply = view.frame.focused_panel().map(|p| p.act(name, cx));
+                        if matches!(reply, Some(Reply::Editor)) {
+                            view.frame.set_focus(None);
+                        }
                     }
                 }
             }

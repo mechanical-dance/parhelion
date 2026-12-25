@@ -160,6 +160,13 @@ The following statusline elements can be configured:
 | `version-control` | The current branch name or detached commit hash of the opened workspace |
 | `register` | The current selected register |
 | `code-action-hint` | Indicator for when code actions are available |
+| `git-branch` | The branch of the repository, or the short commit when no branch is checked out |
+| `git-changes` | Commits ahead and behind (`↑` `↓`), and files changed, added, deleted and in conflict (`~` `+` `-` `!`) |
+| `problems` | Errors and warnings in the open files, of the types in `workspace-diagnostics` |
+| `language-server` | The file's language server and whether it is starting, working or fine |
+
+ph's own status bar, with parts that drop out when there is no room, is drawn when `left`,
+`center` and `right` are left unset.
 
 ### `[editor.lsp]` Section
 

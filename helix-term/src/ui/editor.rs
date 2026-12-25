@@ -247,6 +247,7 @@ impl EditorView {
         let mut context =
             // ph: the last used split keeps its mode while a panel has focus
             statusline::RenderContext::new(editor, doc, view, view.id == editor.tree.focus, &self.spinners);
+        context.git = self.frame.git_status(); // ph:
 
         statusline::render(&mut context, statusline_area, surface);
     }

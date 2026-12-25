@@ -14,6 +14,8 @@ use tokio_stream::wrappers::UnboundedReceiverStream;
 
 use super::*;
 
+mod problems;
+
 const LEFT: MouseButton = MouseButton::Left;
 const RIGHT: MouseButton = MouseButton::Right;
 

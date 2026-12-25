@@ -648,6 +648,10 @@ impl Application {
         );
 
         doc.set_last_saved_revision(doc_save_event.revision, doc_save_event.save_time);
+        // ph: a saved file may change what git says
+        if let Some(view) = self.compositor.find::<ui::EditorView>() {
+            view.frame.refresh_git();
+        }
 
         let lines = doc_save_event.text.len_lines();
         let size = doc_save_event.text.len_bytes();

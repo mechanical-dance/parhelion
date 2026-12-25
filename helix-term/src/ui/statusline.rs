@@ -22,6 +22,8 @@ pub struct RenderContext<'a> {
     pub focused: bool,
     pub spinners: &'a ProgressSpinners,
     pub parts: RenderBuffer<'a>,
+    // ph:
+    pub git: Option<std::sync::Arc<crate::ide::git_state::Status>>,
 }
 
 impl<'a> RenderContext<'a> {
@@ -39,6 +41,7 @@ impl<'a> RenderContext<'a> {
             focused,
             spinners,
             parts: RenderBuffer::default(),
+            git: None, // ph:
         }
     }
 }
@@ -51,6 +54,11 @@ pub struct RenderBuffer<'a> {
 }
 
 pub fn render(context: &mut RenderContext, viewport: Rect, surface: &mut Surface) {
+    // ph: our own bar, unless other parts were chosen
+    if crate::ide::status::is_ours(&context.editor.config().statusline) {
+        return crate::ide::status::render(context, viewport, surface);
+    }
+
     let base_style = if context.focused {
         context.editor.theme.get("ui.statusline")
     } else {
@@ -134,6 +142,11 @@ where
         helix_view::editor::StatusLineElement::Spinner => render_lsp_spinner,
         helix_view::editor::StatusLineElement::FileBaseName => render_file_base_name,
         helix_view::editor::StatusLineElement::FileName => render_file_name,
+        // ph:
+        helix_view::editor::StatusLineElement::GitBranch => render_git_branch,
+        helix_view::editor::StatusLineElement::GitChanges => render_git_changes,
+        helix_view::editor::StatusLineElement::Problems => render_problems,
+        helix_view::editor::StatusLineElement::LanguageServer => render_language_server,
         helix_view::editor::StatusLineElement::FileAbsolutePath => render_file_absolute_path,
         helix_view::editor::StatusLineElement::FileModificationIndicator => {
             render_file_modification_indicator
@@ -544,6 +557,47 @@ where
         .to_string();
 
     write(context, head.into());
+}
+
+// ph: the Git, problem and language server parts
+fn render_git_branch<'a, F>(context: &mut RenderContext<'a>, write: F)
+where
+    F: Fn(&mut RenderContext<'a>, Span<'a>) + Copy,
+{
+    if let Some(branch) = crate::ide::status::branch(context) {
+        write(context, format!(" {branch} ").into());
+    }
+}
+
+fn render_git_changes<'a, F>(context: &mut RenderContext<'a>, write: F)
+where
+    F: Fn(&mut RenderContext<'a>, Span<'a>) + Copy,
+{
+    if let Some(changes) = crate::ide::status::changes(context) {
+        write(context, format!(" {changes} ").into());
+    }
+}
+
+fn render_problems<'a, F>(context: &mut RenderContext<'a>, write: F)
+where
+    F: Fn(&mut RenderContext<'a>, Span<'a>) + Copy,
+{
+    for (severity, count) in crate::ide::status::problems(context.editor) {
+        let style = context
+            .editor
+            .theme
+            .get(crate::ide::status::scope(severity));
+        write(context, Span::styled(format!(" ●{count}"), style));
+    }
+}
+
+fn render_language_server<'a, F>(context: &mut RenderContext<'a>, write: F)
+where
+    F: Fn(&mut RenderContext<'a>, Span<'a>) + Copy,
+{
+    if let Some(server) = crate::ide::status::server(context) {
+        write(context, format!(" {server} ").into());
+    }
 }
 
 fn render_register<'a, F>(context: &mut RenderContext<'a>, write: F)

@@ -69,6 +69,10 @@ impl EditorView {
                 self.frame.focused_panel()?.paste(text, cx);
                 DONE
             }
+            Event::FocusGained => {
+                self.frame.refresh_git();
+                None
+            }
             Event::IdleTimeout => {
                 self.frame.save();
                 None
@@ -265,6 +269,8 @@ impl EditorView {
         if let Some(side) = self.frame.side_at(x, y) {
             self.frame.set_focus(Some(side));
             self.frame.grab = Some(Grab::Panel(side));
+            // Typing ends before the panel gets the click, which may take the editor elsewhere.
+            self.focus_moved(cx);
             let inside = self.frame.inside(side)?;
             if !has(inside, x, y) {
                 return DONE;

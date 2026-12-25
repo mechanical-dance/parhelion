@@ -2031,6 +2031,18 @@ impl Document {
     }
 
     /// maintains the order as configured in the language_servers TOML array
+    // ph:
+    /// The first of this document's language servers that is still starting. `language_servers`
+    /// leaves those out.
+    pub fn starting_language_server(&self) -> Option<&str> {
+        let config = self.language_config()?;
+        let mut names = config.language_servers.iter().map(|f| f.name.as_str());
+        names.find(|&name| {
+            let server = self.language_servers.get(name);
+            server.is_some_and(|server| !server.is_initialized())
+        })
+    }
+
     pub fn language_servers(&self) -> impl Iterator<Item = &helix_lsp::Client> {
         self.language_config().into_iter().flat_map(move |config| {
             config.language_servers.iter().filter_map(move |features| {

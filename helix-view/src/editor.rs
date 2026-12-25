@@ -721,6 +721,19 @@ pub enum StatusLineElement {
     /// The relative file path
     FileName,
 
+    // ph: the next four
+    /// The branch of the repository
+    GitBranch,
+
+    /// Commits ahead and behind, and changed files
+    GitChanges,
+
+    /// Errors and warnings in the open files
+    Problems,
+
+    /// The language server of the file and how it is doing
+    LanguageServer,
+
     /// The file absolute path
     FileAbsolutePath,
 

@@ -5,9 +5,10 @@ use helix_core::Position;
 use helix_view::{
     graphics::{CursorKind, Rect},
     input::{KeyEvent, MouseEvent},
+    Editor,
 };
 
-use super::{menu::Item, paint::Paint};
+use super::{menu::Item, paint::Paint, problems::Problems};
 use crate::{compositor::Context, key};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -45,6 +46,9 @@ pub trait Panel {
         None
     }
 
+    /// Before every frame, shown or not: what the title row says may depend on the editor.
+    fn update(&mut self, _editor: &Editor) {}
+
     /// Draw the inside. The frame has already drawn the title row and the background.
     fn draw(&mut self, area: Rect, focused: bool, paint: &mut Paint, cx: &mut Context);
 
@@ -72,7 +76,9 @@ pub trait Panel {
     }
 
     /// Do one of its own menu items.
-    fn act(&mut self, _name: &'static str, _cx: &mut Context) {}
+    fn act(&mut self, _name: &'static str, _cx: &mut Context) -> Reply {
+        Reply::Done
+    }
 }
 
 /// Holds a panel's place until its part is built.
@@ -122,7 +128,7 @@ pub fn all() -> Vec<Box<dyn Panel>> {
         hold("files", "Files", "F1", Side::Left),
         hold("git", "Git", "F2", Side::Bottom),
         hold("terminal", "Terminal", "F3", Side::Bottom),
-        hold("problems", "Problems", "F4", Side::Bottom),
+        Box::<Problems>::default(),
         hold("chat", "Chat", "F5", Side::Right),
     ]
 }

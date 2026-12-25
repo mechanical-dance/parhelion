@@ -621,7 +621,43 @@ impl ui::menu::Item for CodeActionItem {
 }
 
 pub fn code_action(cx: &mut Context) {
-    let (view, doc) = current!(cx.editor);
+    code_action_impl(cx.editor, cx.jobs, false);
+}
+
+// ph:
+/// `:ignore-diagnostic`: the code actions at the cursor, cut down to the ones that silence a
+/// diagnostic. One match is applied at once; several open the usual menu.
+pub fn ignore_diagnostic_here(editor: &mut Editor, jobs: &mut crate::job::Jobs) {
+    code_action_impl(editor, jobs, true);
+}
+
+/// Linters offer "ignore this rule" as a code action; only its title says that is what it does.
+/// Whole words count, so that "disallow" isn't "allow", and the first one that says what is done
+/// decides: "Remove unused `noqa`" is no way to ignore anything.
+fn is_ignore_action(title: &str) -> bool {
+    // `@SuppressWarnings` is two words.
+    let mut words = String::new();
+    let mut last = ' ';
+    for c in title.chars() {
+        if last.is_lowercase() && c.is_uppercase() {
+            words.push(' ');
+        }
+        words.extend(c.to_lowercase());
+        last = c;
+    }
+    words
+        .split(|c: char| !c.is_alphanumeric())
+        .find_map(|word| match word {
+            "disable" | "ignore" | "suppress" | "suppression" | "silence" | "nolint" | "noqa"
+            | "allow" => Some(true),
+            "remove" | "delete" | "replace" | "change" | "rename" | "enable" | "fix" => Some(false),
+            _ => None,
+        })
+        .unwrap_or(false)
+}
+
+fn code_action_impl(editor: &mut Editor, jobs: &mut crate::job::Jobs, ignore_only: bool) {
+    let (view, doc) = current!(editor);
 
     let selection_range = doc.selection(view.id).primary();
     let (doc_id, version) = (doc.id(), doc.version());
@@ -651,12 +687,11 @@ pub fn code_action(cx: &mut Context) {
             .collect();
 
     if futures.is_empty() {
-        cx.editor
-            .set_error("No configured language server supports code actions");
+        editor.set_error("No configured language server supports code actions");
         return;
     }
 
-    cx.jobs.callback(async move {
+    jobs.callback(async move {
         let mut actions = Vec::new();
 
         while let Some(output) = futures.next().await {
@@ -669,10 +704,23 @@ pub fn code_action(cx: &mut Context) {
         // Sort the gathered actions into a useful order, highest priority first. See
         // `lsp_code_action_priority` for how LSP actions are ranked.
         actions.sort_by_key(|action| std::cmp::Reverse(action.priority));
+        // ph:
+        if ignore_only {
+            actions.retain(|action| is_ignore_action(action.title()));
+        }
 
         let call = move |editor: &mut Editor, compositor: &mut Compositor| {
             if actions.is_empty() {
-                editor.set_error("No code actions available");
+                editor.set_error(if ignore_only {
+                    "No ignore action offered here"
+                } else {
+                    "No code actions available"
+                });
+                return;
+            }
+            // ph:
+            if ignore_only && actions.len() == 1 {
+                actions[0].execute(editor);
                 return;
             }
             let mut picker = ui::Menu::new(actions, (), move |editor, action, event| {
@@ -735,6 +783,21 @@ pub(crate) fn code_actions_for_range(
         .collect::<Vec<_>>()
 }
 
+// ph:
+/// The job behind `:fix-all`: the `source.fixAll` actions of each of the document's language
+/// servers in turn, the same step `code-actions-on-save` runs, but on demand.
+pub fn fix_all_job(editor: &Editor, doc_id: DocumentId, tail: Option<Job>) -> Option<Job> {
+    let doc = editor.documents.get(&doc_id)?;
+    let servers: Vec<_> = doc
+        .language_servers_with_feature(LanguageServerFeature::CodeAction)
+        .map(|server| server.id())
+        .collect();
+    servers.into_iter().rev().fold(tail, |tail, server| {
+        let kinds = VecDeque::from([CodeActionKind::SOURCE_FIX_ALL]);
+        code_action_on_save_step(doc_id, kinds, tail, Some(server))
+    })
+}
+
 /// Build the job chain that runs a document's configured `code-actions-on-save`
 /// kinds, in order, each against the latest document state, before running
 /// `tail` (the auto-format / save job). Returns `tail` unchanged when nothing is
@@ -751,7 +814,7 @@ pub fn code_actions_on_save(
         return tail;
     };
     let kinds: VecDeque<CodeActionKind> = kinds.into_iter().map(CodeActionKind::from).collect();
-    code_action_on_save_step(doc_id, kinds, tail)
+    code_action_on_save_step(doc_id, kinds, tail, None)
 }
 
 /// One link of the on-save chain: request the next kind's actions on the current
@@ -762,6 +825,7 @@ fn code_action_on_save_step(
     doc_id: DocumentId,
     mut kinds: VecDeque<CodeActionKind>,
     tail: Option<Job>,
+    only: Option<LanguageServerId>, // ph: ask this server, not the first that answers
 ) -> Option<Job> {
     let Some(kind) = kinds.pop_front() else {
         // All kinds applied. Fall through to auto-format / save.
@@ -779,9 +843,9 @@ fn code_action_on_save_step(
             CodeActionTriggerKind::INVOKED,
         )
         .into_iter()
-        .next() else {
+        .find(|(_, id)| only.is_none_or(|only| only == *id)) else {
             // No server offers this kind for the document: skip to the next.
-            return code_action_on_save_step(doc_id, kinds, tail);
+            return code_action_on_save_step(doc_id, kinds, tail, only);
         };
         let language_server = editor.language_servers.get_by_id(ls_id)?.clone();
 
@@ -816,7 +880,7 @@ fn code_action_on_save_step(
                         log::error!("code-actions-on-save: failed to apply edit: {err:?}");
                     }
                 }
-                code_action_on_save_step(doc_id, kinds, tail)
+                code_action_on_save_step(doc_id, kinds, tail, only)
             };
             Ok(Callback::Followup(Box::new(apply)))
         };
@@ -1531,6 +1595,31 @@ fn compute_inlay_hints_for_view(
 mod test {
     use super::*;
     use helix_lsp::{util::generate_transaction_from_edits, OffsetEncoding};
+
+    // ph:
+    #[test]
+    fn ignore_actions_are_told_by_their_title() {
+        for title in [
+            "Ruff (F401): Disable for this line",
+            "Disable no-unused-vars for the entire file",
+            "Disable diagnostics on this line (unused-local).",
+            "Add `# pyright: ignore[reportMissingImports]`",
+            "Suppress rule lint/style/useConst",
+            "Add @SuppressWarnings 'unused' to 'main'",
+            "Add #[allow(dead_code)]",
+        ] {
+            assert!(is_ignore_action(title), "{title}");
+        }
+        for title in [
+            "Disallow null here",
+            "Make a shallow copy",
+            "Ruff (RUF100): Remove unused `noqa` directive",
+            "Fix this no-allow problem",
+            "Import `Path`",
+        ] {
+            assert!(!is_ignore_action(title), "{title}");
+        }
+    }
 
     #[test]
     fn merged_workspace_edits_apply_together() {
