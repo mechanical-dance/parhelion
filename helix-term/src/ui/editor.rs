@@ -1682,7 +1682,9 @@ impl Component for EditorView {
             if let Some(count) = cx.editor.count {
                 disp.push_str(&count.to_string())
             }
-            for key in self.keymaps.pending() {
+            // ph: a menu says enough by itself
+            let menu = config.auto_info && cx.editor.autoinfo.is_some();
+            for key in self.keymaps.pending().iter().filter(|_| !menu) {
                 disp.push_str(&key.key_sequence_format());
             }
             for key in &self.pseudo_pending {

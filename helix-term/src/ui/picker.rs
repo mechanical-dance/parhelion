@@ -4,7 +4,12 @@ mod query;
 use crate::{
     alt,
     compositor::{self, Component, Compositor, Context, Event, EventResult},
-    ctrl, key, shift,
+    ctrl,
+    ide::{
+        look::Look,
+        paint::{self, mix, Paint},
+    },
+    key, shift,
     ui::{
         self,
         document::{render_document, LinePos, TextRenderer},
@@ -23,10 +28,8 @@ use tui::{
     buffer::Buffer as Surface,
     layout::Constraint,
     text::{Span, Spans},
-    widgets::{Block, BorderType, Cell, Row, Table},
+    widgets::{Block, Cell, Row, Table},
 };
-
-use tui::widgets::Widget;
 
 use std::{
     borrow::Cow,
@@ -56,7 +59,7 @@ use self::handlers::{DynamicQueryChange, DynamicQueryHandler, PreviewHighlightHa
 
 pub const ID: &str = "picker";
 
-pub const MIN_AREA_WIDTH_FOR_PREVIEW: u16 = 72;
+pub const MIN_AREA_WIDTH_FOR_PREVIEW: u16 = 90;
 pub const MIN_AREA_HEIGHT_FOR_STACKED_PREVIEW: u16 = 36;
 /// Terminal cells are about 1:2 aspect ratio
 const CELL_ASPECT: u16 = 2;
@@ -692,33 +695,26 @@ impl<T: 'static + Send + Sync, D: 'static + Send + Sync> Picker<T, D> {
                 .min(snapshot.matched_item_count().saturating_sub(1))
         }
 
-        let text_style = cx.editor.theme.get("ui.text");
-        let selected = cx.editor.theme.get("ui.text.focus");
+        // ph: the prototype's list: flat, no boxes, the chosen row tinted. `render` draws the frame.
+        let look = Look::of(&cx.editor.theme);
+        let faint = paint::text(look.faint, false);
+        let text_style = paint::text(mix(look.soft, look.text, 0.4), false);
+        let selected = paint::text(look.text, true);
         let highlight_style = cx.editor.theme.get("special").add_modifier(Modifier::BOLD);
 
-        // -- Render the frame:
-        // clear area
-        let background = cx.editor.theme.get("ui.background");
-        surface.clear_with(area, background);
-
-        const BLOCK: Block<'_> = Block::bordered();
-
-        // calculate the inner area inside the box
-        let inner = BLOCK.inner(area);
-
-        BLOCK.render(area, surface);
+        let inner = Block::bordered().inner(area);
 
         // -- Render the input bar:
 
         let count = format!(
-            "{}{}/{}",
+            "{} of {}{}",
+            snapshot.matched_item_count(),
+            snapshot.item_count(),
             if status.running || self.matcher.active_injectors() > 0 {
-                "(running) "
+                " and counting"
             } else {
                 ""
             },
-            snapshot.matched_item_count(),
-            snapshot.item_count(),
         );
 
         let area = inner.clip_left(1).with_height(1);
@@ -726,27 +722,26 @@ impl<T: 'static + Send + Sync, D: 'static + Send + Sync> Picker<T, D> {
 
         // render the prompt first since it will clear its background
         self.prompt.render(line_area, surface, cx);
+        // ph: the prompt clears its row to the page's colour
+        Paint::new(surface, look).lift(line_area, look.float);
 
         surface.set_stringn(
             (area.x + area.width).saturating_sub(count.len() as u16 + 1),
             area.y,
             &count,
             (count.len()).min(area.width as usize),
-            text_style,
+            faint,
         );
-
-        // -- Separator
-        let sep_style = cx.editor.theme.get("ui.background.separator");
-        let borders = BorderType::line_symbols(BorderType::Plain);
-        for x in inner.left()..inner.right() {
-            if let Some(cell) = surface.get_mut(x, inner.y + 1) {
-                cell.set_symbol(borders.horizontal).set_style(sep_style);
-            }
-        }
 
         // -- Render the contents:
         // subtract area of prompt from top
-        let inner = inner.clip_top(2);
+        let inner = inner.clip_top(1).clip_left(1).clip_right(1);
+        if snapshot.matched_item_count() == 0 && !status.running {
+            let soft = paint::text(look.soft, false);
+            let row = inner.clip_top(self.header_height());
+            let nothing = "Nothing by that name";
+            surface.set_stringn(row.x, row.y, nothing, row.width as usize, soft);
+        }
         let rows = inner.height.saturating_sub(self.header_height()) as u32;
         let offset = self.cursor - (self.cursor % std::cmp::max(1, rows));
         let cursor = self.cursor.saturating_sub(offset);
@@ -840,15 +835,14 @@ impl<T: 'static + Send + Sync, D: 'static + Send + Sync> Picker<T, D> {
         let mut table = Table::new(options)
             .style(text_style)
             .highlight_style(selected)
-            .highlight_symbol(" > ")
             .column_spacing(1)
             .widths(&self.widths);
 
         // -- Header
         if self.columns.len() > 1 {
             let active_column = self.query.active_column(self.prompt.position());
-            let header_style = cx.editor.theme.get("ui.picker.header");
-            let header_column_style = cx.editor.theme.get("ui.picker.header.column");
+            let header_style = faint;
+            let header_column_style = faint;
 
             table = table.header(
                 Row::new(self.columns.iter().map(|column| {
@@ -857,7 +851,7 @@ impl<T: 'static + Send + Sync, D: 'static + Send + Sync> Picker<T, D> {
                     } else {
                         let style =
                             if active_column.is_some_and(|name| Arc::ptr_eq(name, &column.name)) {
-                                cx.editor.theme.get("ui.picker.header.column.active")
+                                paint::text(look.accent, false)
                             } else {
                                 header_column_style
                             };
@@ -880,24 +874,26 @@ impl<T: 'static + Send + Sync, D: 'static + Send + Sync> Picker<T, D> {
             },
             self.truncate_start,
         );
+        // ph:
+        if snapshot.matched_item_count() > 0 && cursor < rows {
+            let y = inner.y + self.header_height() + cursor as u16;
+            let row = Rect::new(inner.x - 1, y, inner.width + 2, 1);
+            Paint::new(surface, look).tint(row, look.accent, 0.15);
+        }
     }
 
     fn render_preview(&mut self, area: Rect, surface: &mut Surface, cx: &mut Context) {
-        // -- Render the frame:
-        // clear area
-        let background = cx.editor.theme.get("ui.background");
         let text = cx.editor.theme.get("ui.text");
         let directory = cx.editor.theme.get("ui.text.directory");
-        surface.clear_with(area, background);
-
-        const BLOCK: Block<'_> = Block::bordered();
-
-        // calculate the inner area inside the box
-        let inner = BLOCK.inner(area);
+        // ph: a page set into the list's frame
+        let look = Look::of(&cx.editor.theme);
+        let mut paint = Paint::new(surface, look);
+        paint.fill(area, look.base);
+        for y in area.y..area.bottom() {
+            paint.set(area.x, y, "▏", look.shadow);
+        }
         // 1 column gap on either side
-        let margin = Margin::horizontal(1);
-        let inner = inner.inner(margin);
-        BLOCK.render(area, surface);
+        let inner = area.inner(Margin::horizontal(1));
 
         if let Some((preview, range)) = self.get_preview(cx.editor) {
             let doc = match preview.document() {
@@ -1044,11 +1040,14 @@ impl<I: 'static + Send + Sync, D: 'static + Send + Sync> Picker<I, D> {
         let fits_stacked = area.height >= MIN_AREA_HEIGHT_FOR_STACKED_PREVIEW;
         let portrait = area.width < CELL_ASPECT * area.height;
         if fits_stacked && (portrait || !fits_beside) {
+            // ph: both are inside one frame
             let preview = area.with_height(area.height - area.height / 3);
-            (area.clip_top(preview.height), Some(preview))
+            let inside = preview.clip_top(1).clip_left(1).clip_right(1);
+            (area.clip_top(preview.height), Some(inside))
         } else if fits_beside {
-            let picker = area.with_width(area.width / 2);
-            (picker, Some(area.clip_left(picker.width)))
+            let picker = area.with_width(area.width * 2 / 5);
+            let preview = area.clip_left(picker.width).clip_right(1);
+            (picker, Some(preview.clip_top(1).clip_bottom(1)))
         } else {
             (area, None)
         }
@@ -1057,6 +1056,10 @@ impl<I: 'static + Send + Sync, D: 'static + Send + Sync> Picker<I, D> {
 
 impl<I: 'static + Send + Sync, D: 'static + Send + Sync> Component for Picker<I, D> {
     fn render(&mut self, area: Rect, surface: &mut Surface, cx: &mut Context) {
+        // ph: one frame around both, and a hint
+        let mut paint = Paint::new(surface, Look::of(&cx.editor.theme));
+        paint.float(area);
+        paint.hint("type to narrow  ↑↓ choose  enter open  esc never mind");
         let (picker_area, preview_area) = self.layout(area);
         self.render_picker(picker_area, surface, cx);
         if let Some(preview_area) = preview_area {
@@ -1195,7 +1198,7 @@ impl<I: 'static + Send + Sync, D: 'static + Send + Sync> Component for Picker<I,
 
     fn required_size(&mut self, (width, height): (u16, u16)) -> Option<(u16, u16)> {
         let (picker_area, _) = self.layout(Rect::new(0, 0, width, height));
-        self.completion_height = picker_area.height.saturating_sub(4 + self.header_height());
+        self.completion_height = picker_area.height.saturating_sub(3 + self.header_height());
         Some((width, height))
     }
 

@@ -4,7 +4,7 @@
 use helix_view::{graphics::Rect, info::Info};
 
 use super::{frame::Frame, menu::key_label, paint::*};
-use crate::keymap::{KeyTrie, KeyTrieNode, ReverseKeymap};
+use crate::keymap::{KeyTrie, KeyTrieNode, MappableCommand, ReverseKeymap};
 
 /// Group, command, short name. The order here is the order in the menu.
 const WORDS: &[(&str, &str, &str)] = &[
@@ -109,6 +109,18 @@ fn short(doc: &str) -> String {
     }
 }
 
+/// A `:command` in the user's config: a shell command goes by the program it ends with.
+fn own_words(command: &MappableCommand) -> String {
+    match command {
+        MappableCommand::Typable { name, args, .. } if name == "run-shell-command" => {
+            let last = args.split_whitespace().next_back().unwrap_or("shell");
+            last.trim_matches(['"', '\'']).into()
+        }
+        MappableCommand::Typable { name, .. } => name.replace('-', " "),
+        _ => short(command.doc()),
+    }
+}
+
 /// The columns for a menu. `keys` finds the panels' keys, which the space menu lists too.
 pub fn columns(node: &KeyTrieNode, name: &str, keys: &ReverseKeymap) -> Vec<Column> {
     // One key for each thing it can do: the shortest.
@@ -118,7 +130,7 @@ pub fn columns(node: &KeyTrieNode, name: &str, keys: &ReverseKeymap) -> Vec<Colu
             KeyTrie::MappableCommand(c) if c.name() == "no_op" => continue,
             KeyTrie::MappableCommand(c) => match known(c.name()) {
                 Some(i) => (i, WORDS[i].2.into()),
-                None => (WORDS.len(), short(c.doc())),
+                None => (WORDS.len(), own_words(c)),
             },
             KeyTrie::Node(n) => (WORDS.len(), heading(&n.infobox().title).to_lowercase()),
             KeyTrie::Sequence(_) => (WORDS.len(), "several commands".into()),
