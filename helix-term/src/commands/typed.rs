@@ -1786,6 +1786,50 @@ fn lsp_workspace_command(
     Ok(())
 }
 
+// ph:
+fn ignore_diagnostic(
+    cx: &mut compositor::Context,
+    _args: Args,
+    event: PromptEvent,
+) -> anyhow::Result<()> {
+    if event == PromptEvent::Validate {
+        super::lsp::ignore_diagnostic_here(cx.editor, cx.jobs);
+    }
+    Ok(())
+}
+
+// ph:
+fn fix_all(cx: &mut compositor::Context, _args: Args, event: PromptEvent) -> anyhow::Result<()> {
+    if event == PromptEvent::Validate {
+        fix_all_file(cx.editor, cx.jobs);
+    }
+    Ok(())
+}
+
+// ph:
+/// Apply the language servers' fix-all actions to the file in use, then format it: many linters
+/// fix through formatting and offer no fix-all edit at all.
+pub fn fix_all_file(editor: &mut Editor, jobs: &mut crate::job::Jobs) {
+    let (view_id, doc_id) = {
+        let view = view!(editor);
+        (view.id, view.doc)
+    };
+    let format_after = Job::with_callback(async move {
+        Ok(job::Callback::Followup(Box::new(
+            move |editor: &mut Editor| {
+                let doc = editor.documents.get(&doc_id)?;
+                let format = doc.format(editor)?;
+                let call = make_format_callback(doc_id, doc.version(), view_id, format, None);
+                Some(Job::with_callback(call).wait_before_exiting())
+            },
+        )))
+    })
+    .wait_before_exiting();
+    if let Some(job) = super::lsp::fix_all_job(doc_id, Some(format_after)) {
+        jobs.add(job);
+    }
+}
+
 fn lsp_restart(cx: &mut compositor::Context, args: Args, event: PromptEvent) -> anyhow::Result<()> {
     if event != PromptEvent::Validate {
         return Ok(());
@@ -3656,6 +3700,29 @@ pub const TYPABLE_COMMAND_LIST: &[TypableCommand] = &[
         signature: Signature {
             positionals: (0, None),
             raw_after: Some(1),
+            ..Signature::DEFAULT
+        },
+    },
+    // ph: the next two
+    TypableCommand {
+        name: "ignore-diagnostic",
+        aliases: &[],
+        doc: "Silence the diagnostic at the cursor with the language server's disable/ignore code action.",
+        fun: ignore_diagnostic,
+        completer: CommandCompleter::none(),
+        signature: Signature {
+            positionals: (0, Some(0)),
+            ..Signature::DEFAULT
+        },
+    },
+    TypableCommand {
+        name: "fix-all",
+        aliases: &[],
+        doc: "Apply every language server's fix-all action (source.fixAll) to the file, then format it.",
+        fun: fix_all,
+        completer: CommandCompleter::none(),
+        signature: Signature {
+            positionals: (0, Some(0)),
             ..Signature::DEFAULT
         },
     },
