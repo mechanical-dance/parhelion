@@ -214,6 +214,16 @@ impl<'a> Paint<'a> {
         self.put(end.saturating_sub(width(s)), y, end, s, style);
     }
 
+    /// Mark the selected row of a list. Fainter, and without its bar, while the list has no
+    /// focus.
+    pub fn pick(&mut self, row: Rect, focused: bool) {
+        let accent = self.look.accent;
+        self.tint(row, accent, if focused { 0.2 } else { 0.08 });
+        if focused && row.width > 0 {
+            self.set(row.x, row.y, "▎", accent);
+        }
+    }
+
     /// A plain thin outline.
     pub fn outline(&mut self, r: Rect, c: C) {
         if r.width < 2 || r.height < 2 {

@@ -11,7 +11,7 @@ pub mod popup;
 pub mod prompt;
 mod select;
 mod spinner;
-mod statusline;
+pub(crate) mod statusline; // ph: the status bar in `ide` draws from it
 mod text;
 mod text_decorations;
 

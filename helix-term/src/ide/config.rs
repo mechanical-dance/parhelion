@@ -19,8 +19,9 @@ gutters = ["spacer", "diagnostics", "line-numbers", "spacer", "diff"]
 insert = "bar"
 
 [statusline]
-left = ["mode", "version-control", "spacer", "file-name", "read-only-indicator", "file-modification-indicator", "diagnostics", "spinner"]
-right = ["selections", "register", "position", "position-percentage", "file-type", "file-encoding"]
+left = ["mode", "git-branch", "git-changes", "problems", "language-server"]
+center = []
+right = ["position", "position-percentage", "file-type", "file-encoding"]
 "#;
 
 /// These work in every mode. A panel that has focus lets them through as well.

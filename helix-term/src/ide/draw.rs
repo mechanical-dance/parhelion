@@ -33,6 +33,10 @@ impl Frame {
             helix_event::request_redraw();
         }
         self.note(cx.editor);
+        self.watch_git(cx.editor);
+        for panel in &mut self.panels {
+            panel.update(cx.editor);
+        }
         self.areas().splits
     }
 

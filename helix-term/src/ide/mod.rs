@@ -10,12 +10,15 @@ pub mod config;
 mod draw;
 mod events;
 mod frame;
+pub mod git_state;
 mod keymenu;
 pub mod look;
 pub mod menu;
 pub mod paint;
 pub mod panel;
+mod problems;
 pub mod state;
+pub mod status;
 pub mod themes;
 
 pub use frame::{Areas, Frame, Hit};

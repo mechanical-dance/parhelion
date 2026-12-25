@@ -1,7 +1,7 @@
 //! The frame around Helix's splits: panels on three sides, the lines between them and the title
 //! rows. Every panel opens, focuses, closes, resizes and is remembered through this one type.
 
-use std::time::Instant;
+use std::{sync::Arc, time::Instant};
 
 use helix_core::Position;
 use helix_view::{
@@ -9,7 +9,10 @@ use helix_view::{
     DocumentId, Editor,
 };
 
+use helix_loader::workspace_trust::TrustQuery;
+
 use super::{
+    git_state::{Git, Status},
     paint::{has, rgb, C},
     panel::{self, Panel, Side},
     state::Memory,
@@ -116,6 +119,7 @@ pub struct Frame {
     pub(super) inside: (Option<(DocumentId, i32, usize)>, String),
     pub(super) terminal: Option<C>,
     pub(super) memory: Memory,
+    git: Git,
 }
 
 impl Default for Frame {
@@ -151,6 +155,7 @@ impl Default for Frame {
             inside: Default::default(),
             terminal: None,
             memory: Memory::default(),
+            git: Git::default(),
         }
     }
 }
@@ -260,6 +265,38 @@ impl Frame {
             Side::Right => size.clamp(20, (w * 2 / 3).max(20) as u16),
             Side::Bottom => size.clamp(4, h.saturating_sub(LEAST.1).max(4)),
         }
+    }
+
+    // ------------------------------------------------------------ git
+
+    /// Read the repository of the file in use, or of the working directory.
+    pub(super) fn watch_git(&mut self, editor: &Editor) {
+        let Some(view) = editor.tree.try_get(editor.tree.focus) else {
+            return;
+        };
+        let parent = editor
+            .document(view.doc)
+            .and_then(|doc| doc.path()?.parent());
+        let mut dir = parent.map_or_else(helix_stdx::env::current_working_dir, Into::into);
+        // A commit message is written inside the git directory, which has no status of its own.
+        if let Some(git) = dir.ancestors().find(|a| a.ends_with(".git")) {
+            dir = git.parent().unwrap_or(git).into();
+        }
+        self.git.watch(&dir, || {
+            let workspace = helix_loader::find_workspace_in(&dir).0;
+            let trust = editor.workspace_trust.query(&workspace, TrustQuery::Git);
+            trust.is_trusted()
+        });
+    }
+
+    /// The branch and changes, as last read.
+    pub fn git_status(&self) -> Option<Arc<Status>> {
+        self.git.status()
+    }
+
+    /// Call after anything that changes the repository.
+    pub fn refresh_git(&self) {
+        self.git.refresh();
     }
 
     // ------------------------------------------------------------ layout
