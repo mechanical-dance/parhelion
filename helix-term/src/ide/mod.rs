@@ -21,26 +21,34 @@ pub mod themes;
 pub use frame::{Areas, Frame, Hit};
 pub use panel::{Panel, Reply, Side};
 
-use helix_view::{info::Info, Editor};
+use helix_view::{document::Mode, info::Info, Editor};
 use tui::buffer::Buffer as Surface;
 
-use crate::{keymap::KeyTrie, ui::EditorView};
+use crate::{
+    keymap::{KeyTrie, KeyTrieNode},
+    ui::EditorView,
+};
 
 impl EditorView {
+    /// The keys that can follow the ones typed so far. `None` when no command is half typed.
+    fn next_keys(&self, mode: Mode) -> Option<KeyTrieNode> {
+        let typed = self.keymaps.pending();
+        let from = match self.keymaps.sticky() {
+            Some(node) => KeyTrie::Node(node.clone()),
+            None if typed.is_empty() => return None,
+            None => self.keymaps.map()[&mode].clone(),
+        };
+        from.search(typed)?.node().cloned()
+    }
+
     /// Draw the menu of keys that can follow the ones typed so far.
     pub(crate) fn draw_key_menu(&mut self, info: &Info, surface: &mut Surface, editor: &Editor) {
-        let map = self.keymaps.map();
-        let map = &map[&editor.mode()];
-        let node = match self.keymaps.sticky() {
-            Some(node) => Some(KeyTrie::Node(node.clone())),
-            None if self.keymaps.pending().is_empty() => None,
-            None => Some(map.clone()),
-        };
-        let node = node
-            .as_ref()
-            .and_then(|t| t.search(self.keymaps.pending())?.node());
+        let node = self.next_keys(editor.mode());
         let columns = match node {
-            Some(node) => keymenu::columns(node, &info.title, &map.reverse_map()),
+            Some(node) => {
+                let keys = self.keymaps.map()[&editor.mode()].reverse_map();
+                keymenu::columns(&node, &info.title, &keys)
+            }
             None => keymenu::plain(info),
         };
         let look = look::Look::of(&editor.theme);

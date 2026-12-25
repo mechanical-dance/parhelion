@@ -1353,6 +1353,13 @@ impl Application {
         DummyEventStream
     }
 
+    /// ph: what our tests look at and click on.
+    #[cfg(feature = "integration")]
+    pub fn parts(&mut self) -> (&mut Compositor, &mut TestBackend, &mut Editor) {
+        let backend = self.terminal.backend_mut();
+        (&mut self.compositor, backend, &mut self.editor)
+    }
+
     pub async fn run<S>(&mut self, input_stream: &mut S) -> Result<i32, Error>
     where
         S: Stream<Item = std::io::Result<TerminalEvent>> + Unpin,

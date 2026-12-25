@@ -79,12 +79,10 @@ impl EditorView {
 
     fn frame_key(&mut self, key: KeyEvent, cx: &mut Context) -> Option<EventResult> {
         let mode = cx.editor.mode();
-        let waiting = !self.keymaps.pending().is_empty()
-            || self.keymaps.sticky().is_some()
-            || self.on_next_key.is_some();
-        if waiting {
+        let next = self.next_keys(mode);
+        if next.is_some() || self.on_next_key.is_some() {
             // A half-typed command goes on in the editor, also when a panel has focus.
-            if !reaches_ph(&key) || self.keymaps.contains_key(mode, key) {
+            if !reaches_ph(&key) || next.is_some_and(|keys| keys.contains_key(&key)) {
                 return None;
             }
             self.dismiss_keys(cx);
@@ -141,13 +139,15 @@ impl EditorView {
         if self.frame.focus().is_none() || cx.editor.mode() != Mode::Insert {
             return;
         }
-        // The key that brought us here is no part of what was typed, or `.` would press it again.
+        // `.` repeats what was typed and then has to stop typing, so it gets an escape in place of
+        // the key that brought us here.
         if let Some(InsertEvent::Key(key)) = self.last_insert.1.last() {
             if reaches_ph(key) {
                 self.last_insert.1.pop();
             }
         }
         self.clear_completion(cx.editor);
+        self.last_insert.1.push(InsertEvent::Key(key!(Esc)));
         let mut inner = inner(cx);
         MappableCommand::normal_mode.execute(&mut inner);
         helix_event::dispatch(OnModeSwitch {

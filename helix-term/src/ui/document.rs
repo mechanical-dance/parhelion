@@ -71,6 +71,10 @@ pub fn render_text(
     theme: &Theme,
     mut decorations: DecorationManager,
 ) {
+    // ph: a split on a tiny screen can have no rows, and then there is no last line below
+    if renderer.viewport.height == 0 {
+        return;
+    }
     let row_off = visual_offset_from_block(text, anchor, anchor, text_fmt, text_annotations)
         .0
         .row;
