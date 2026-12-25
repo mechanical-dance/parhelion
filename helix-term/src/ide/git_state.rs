@@ -1,6 +1,7 @@
 //! The branch, how far it is ahead and behind, and what has changed. `git` runs on a thread of
 //! its own: after a save, when the terminal gets focus back, when something in the git directory
 //! changes (a commit or push made elsewhere) and every so often for files changed elsewhere.
+//! Where git is slow it is asked less often.
 
 use std::{
     path::{Path, PathBuf},
@@ -17,6 +18,12 @@ use std::{
 const LOOK: Duration = Duration::from_secs(1);
 /// How often to ask git anyway.
 const ASK: Duration = Duration::from_secs(10);
+
+/// Whether to read again, `since` the last reading, which `took` this long. In a repository of
+/// 100,000 files git takes from a quarter of a second to several, on more than one core.
+fn due(asked: bool, changed: bool, since: Duration, took: Duration) -> bool {
+    asked || (changed && since >= took * 2) || since >= ASK.max(took * 50)
+}
 
 #[derive(Clone, PartialEq, Debug, Default)]
 pub struct Status {
@@ -132,6 +139,8 @@ fn watched(dir: &Path) -> Vec<PathBuf> {
         .map(|f| own.join(f))
         .collect();
     all.push(common.join("packed-refs"));
+    // It names the upstream.
+    all.push(common.join("config"));
     // The branch is named even before its first commit. There may be no upstream.
     let branch = git(dir, &["symbolic-ref", "-q", "HEAD"]);
     let upstream = git(dir, &["rev-parse", "--symbolic-full-name", "@{upstream}"]);
@@ -235,6 +244,7 @@ fn start(shared: Shared) -> mpsc::Sender<Message> {
         let mut files = Vec::new();
         let mut seen = Vec::new();
         let mut asked = Instant::now();
+        let mut took = Duration::ZERO;
         loop {
             let mut ask = false;
             let mut moved = false;
@@ -258,14 +268,17 @@ fn start(shared: Shared) -> mpsc::Sender<Message> {
                 continue;
             };
             let now = fingerprint(&files);
-            if !(ask || moved || now != seen || asked.elapsed() >= ASK) {
+            if !due(ask || moved, now != seen, asked.elapsed(), took) {
                 continue;
             }
-            let status = read(dir, *trusted).map(Arc::new);
-            // The branch, and with it what to watch, may be another one now.
+            let from = Instant::now();
+            // The branch, and with it what to watch, may be another one now. This comes before
+            // reading, so that a change made meanwhile is seen the next time round.
             files = watched(dir);
             seen = fingerprint(&files);
+            let status = read(dir, *trusted).map(Arc::new);
             asked = Instant::now();
+            took = from.elapsed();
             let Ok(mut current) = shared.lock() else {
                 return;
             };
@@ -304,6 +317,18 @@ mod tests {
         let detached = parse("# branch.oid 0123456789abcdef\n# branch.head (detached)\n");
         assert_eq!(detached.branch, "01234567");
         assert_eq!(detached.changes(), "");
+    }
+
+    #[test]
+    fn a_slow_repository_is_read_less_often() {
+        let s = Duration::from_secs;
+        let (quick, slow) = (Duration::from_millis(20), s(6));
+        assert!(due(false, true, s(1), quick) && !due(false, false, s(9), quick));
+        assert!(due(false, false, s(10), quick));
+        assert!(!due(false, true, s(10), slow) && due(false, true, s(12), slow));
+        assert!(!due(false, false, s(299), slow) && due(false, false, s(300), slow));
+        // After a save, always.
+        assert!(due(true, false, s(0), slow));
     }
 
     fn run(dir: &Path, args: &[&str]) {

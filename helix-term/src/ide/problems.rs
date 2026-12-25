@@ -214,10 +214,13 @@ pub struct Problems {
 impl Problems {
     /// The row that is selected, after the list may have changed.
     fn find(&mut self, rows: &[Row]) -> usize {
-        let found = self
-            .selected
-            .as_ref()
-            .and_then(|s| rows.iter().position(|r| r.key() == *s));
+        // Look where it was first: a server may say the same thing twice in one place.
+        let found = self.selected.as_ref().and_then(|s| {
+            let same = |i: &usize| rows.get(*i).is_some_and(|r| r.key() == *s);
+            Some(self.at)
+                .filter(same)
+                .or_else(|| (0..rows.len()).find(same))
+        });
         self.at = found.unwrap_or(self.at).min(rows.len().saturating_sub(1));
         self.selected = rows.get(self.at).map(Row::key);
         self.at

@@ -6,10 +6,13 @@ silence a line with "# noqa", and to fix all of them at once.
 
 import json
 import sys
+import time
 
 documents = {}
 # With "quiet" it has nothing to say and nothing to fix, like a server that only checks types.
 quiet = sys.argv[1:] == ["quiet"]
+# With "slow" it takes its time to start, and says everything twice.
+slow = sys.argv[1:] == ["slow"]
 
 
 def read():
@@ -61,7 +64,7 @@ def publish(uri):
     send(
         {
             "method": "textDocument/publishDiagnostics",
-            "params": {"uri": uri, "diagnostics": problems(documents[uri])},
+            "params": {"uri": uri, "diagnostics": problems(documents[uri]) * (2 if slow else 1)},
         }
     )
 
@@ -104,6 +107,8 @@ while True:
     message = read()
     method, params, number = message.get("method"), message.get("params"), message.get("id")
     if method == "initialize":
+        if slow:
+            time.sleep(1.5)
         capabilities = {
             "textDocumentSync": 1,
             "codeActionProvider": {"codeActionKinds": ["quickfix", "source.fixAll"]},

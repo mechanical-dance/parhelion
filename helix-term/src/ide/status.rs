@@ -87,8 +87,8 @@ pub fn server(context: &RenderContext) -> Option<String> {
         Some(format!("{} {frame}", server.name()))
     });
     busy.or_else(|| {
-        let starting = servers.iter().find(|server| !server.is_initialized());
-        starting.map(|server| format!("{} starting", server.name()))
+        let starting = context.doc.starting_language_server();
+        starting.map(|name| format!("{name} starting"))
     })
     .or_else(|| {
         servers

@@ -40,6 +40,16 @@ fn server() -> helix_core::syntax::Loader {
         scope = "source.phpair"
         file-types = ["phpair"]
         language-servers = ["ph-quiet", "ph-fake"]
+
+        [language-server.ph-slow]
+        command = "python3"
+        args = [{0:?}, "slow"]
+
+        [[language]]
+        name = "phslow"
+        scope = "source.phslow"
+        file-types = ["phslow"]
+        language-servers = ["ph-slow"]
         "#,
         script.display().to_string()
     )))
@@ -374,6 +384,30 @@ async fn the_status_bar_is_the_prototypes() -> anyhow::Result<()> {
     assert!(!row.contains("utf-8") && row.contains("2:3"), "{row:?}");
     ph.size(12, 20).await;
     assert!(ph.shows("NOR"));
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_server_that_starts_slowly_and_repeats_itself() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let file = dir.path().join("one.phslow");
+    std::fs::write(&file, ONE)?;
+    let app = AppBuilder::new().with_file(file, None);
+    let mut ph = Ph::with(app, config(""), 100, 40).await;
+    ph.see("ph-slow starting").await;
+    ph.see("ph-slow ok").await;
+    ph.see("●4 ●2").await;
+    // The same problem twice in one place doesn't hold the selection.
+    ph.keys("<F4>gjj").await;
+    assert!(ph.picked().contains("2:3"), "{}", ph.picked());
+    ph.keys("j").await;
+    assert!(ph.picked().contains("2:3"), "{}", ph.picked());
+    ph.keys("j").await;
+    assert!(ph.picked().contains("4:1"), "{}", ph.picked());
+    ph.keys("kk").await;
+    assert!(ph.picked().contains("2:3"), "{}", ph.picked());
+    ph.keys("k").await;
+    assert!(ph.picked().contains("Errors"), "{}", ph.picked());
     Ok(())
 }
 

@@ -632,13 +632,28 @@ pub fn ignore_diagnostic_here(editor: &mut Editor, jobs: &mut crate::job::Jobs) 
 }
 
 /// Linters offer "ignore this rule" as a code action; only its title says that is what it does.
+/// Whole words count, so that "disallow" isn't "allow", and the first one that says what is done
+/// decides: "Remove unused `noqa`" is no way to ignore anything.
 fn is_ignore_action(title: &str) -> bool {
-    let title = title.to_lowercase();
-    [
-        "disable", "ignore", "suppress", "silence", "nolint", "noqa", "allow",
-    ]
-    .iter()
-    .any(|word| title.contains(word))
+    // `@SuppressWarnings` is two words.
+    let mut words = String::new();
+    let mut last = ' ';
+    for c in title.chars() {
+        if last.is_lowercase() && c.is_uppercase() {
+            words.push(' ');
+        }
+        words.extend(c.to_lowercase());
+        last = c;
+    }
+    words
+        .split(|c: char| !c.is_alphanumeric())
+        .find_map(|word| match word {
+            "disable" | "ignore" | "suppress" | "suppression" | "silence" | "nolint" | "noqa"
+            | "allow" => Some(true),
+            "remove" | "delete" | "replace" | "change" | "rename" | "enable" | "fix" => Some(false),
+            _ => None,
+        })
+        .unwrap_or(false)
 }
 
 fn code_action_impl(editor: &mut Editor, jobs: &mut crate::job::Jobs, ignore_only: bool) {
@@ -1580,6 +1595,31 @@ fn compute_inlay_hints_for_view(
 mod test {
     use super::*;
     use helix_lsp::{util::generate_transaction_from_edits, OffsetEncoding};
+
+    // ph:
+    #[test]
+    fn ignore_actions_are_told_by_their_title() {
+        for title in [
+            "Ruff (F401): Disable for this line",
+            "Disable no-unused-vars for the entire file",
+            "Disable diagnostics on this line (unused-local).",
+            "Add `# pyright: ignore[reportMissingImports]`",
+            "Suppress rule lint/style/useConst",
+            "Add @SuppressWarnings 'unused' to 'main'",
+            "Add #[allow(dead_code)]",
+        ] {
+            assert!(is_ignore_action(title), "{title}");
+        }
+        for title in [
+            "Disallow null here",
+            "Make a shallow copy",
+            "Ruff (RUF100): Remove unused `noqa` directive",
+            "Fix this no-allow problem",
+            "Import `Path`",
+        ] {
+            assert!(!is_ignore_action(title), "{title}");
+        }
+    }
 
     #[test]
     fn merged_workspace_edits_apply_together() {
