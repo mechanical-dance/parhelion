@@ -10,13 +10,10 @@ use helix_view::graphics::Rect;
 
 use super::{look::Look, paint::*};
 
-pub const LENGTH: Duration = Duration::from_millis(500);
+pub const LENGTH: Duration = Duration::from_millis(300);
 /// How long one picture stays.
 pub const FRAME: Duration = Duration::from_millis(8);
 
-/// How hard the sundogs push forward. The sun's pull at a distance of 1 is 1. Less makes them go
-/// around more often before they escape, and faster at the start.
-const PUSH: f32 = 0.25;
 /// The time between two points of a path.
 const STEP: f32 = 0.01;
 
@@ -28,6 +25,9 @@ struct Dog {
     /// How far the arc reaches behind it, and ahead of it at the start.
     back: f32,
     ahead: f32,
+    /// How hard it pushes forward. The sun's pull at a distance of 1 is 1. Less makes it go around
+    /// farther before it escapes, and faster at the start.
+    push: f32,
 }
 
 const DOGS: [Dog; 2] = [
@@ -36,12 +36,14 @@ const DOGS: [Dog; 2] = [
         angle: PI,
         back: 1.15,
         ahead: 1.15,
+        push: 0.25,
     },
     Dog {
         radius: 0.66,
         angle: 0.42,
         back: 1.2,
         ahead: 0.0,
+        push: 0.12,
     },
 ];
 const SUN: f32 = 0.125;
@@ -70,7 +72,7 @@ impl Dog {
         let (mut out, mut around) = (0.0, speed);
         while path[path.len() - 1 - tail].1 < far {
             let (angle, r) = path[path.len() - 1];
-            let push = PUSH / f32::hypot(out, around);
+            let push = self.push / f32::hypot(out, around);
             let pull = around * around / r - 1.0 / (r * r);
             let drag = -out * around / r;
             out += (pull + push * out) * STEP;
