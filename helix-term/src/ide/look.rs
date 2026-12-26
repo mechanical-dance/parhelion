@@ -134,6 +134,18 @@ impl Look {
         mix(self.soft, self.text, 0.4)
     }
 
+    /// A row that matters less: the theme's own quiet colour, as long as it can be read.
+    pub fn quiet_row(&self) -> C {
+        let quiet = seen(self.dim, self.base, 4.5);
+        let row = self.row();
+        // In a few themes that colour is a bright one, or no text is brighter.
+        if contrast(quiet, self.base) < 0.9 * contrast(row, self.base) {
+            quiet
+        } else {
+            mix(row, self.base, 0.15)
+        }
+    }
+
     pub fn chosen(&self) -> C {
         mix(self.float, self.accent, 0.15)
     }
@@ -236,6 +248,11 @@ mod tests {
                 let got = contrast(c, l.base);
                 assert!(got >= least, "{n}: {got:.1} is under {least}");
             }
+            let (quiet, row) = (contrast(l.quiet_row(), l.base), contrast(l.row(), l.base));
+            assert!(
+                quiet >= f32::min(4.4, row * 0.7) && quiet < row * 0.95,
+                "{n}: {quiet:.1} beside {row:.1}"
+            );
             assert!(
                 contrast(l.edge, l.base) >= 1.7,
                 "{n}: edges are hard to see"

@@ -241,7 +241,8 @@ async fn project(w: u16, h: u16) -> Project {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn problems_are_listed_by_file_and_type() -> anyhow::Result<()> {
-    let Project { mut ph, .. } = project(120, 40).await;
+    // Short, so that the panel shows fewer rows than there are.
+    let Project { mut ph, .. } = project(120, 18).await;
     ph.keys("<F4>").await;
     assert!(ph.shows("F4 Problems 4"), "{}", ph.screen().join("\n"));
     let order = [
@@ -268,7 +269,8 @@ async fn problems_are_listed_by_file_and_type() -> anyhow::Result<()> {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn keys_move_fold_and_jump() -> anyhow::Result<()> {
-    let Project { mut ph, .. } = project(120, 40).await;
+    // Short, so that the panel shows fewer rows than there are.
+    let Project { mut ph, .. } = project(120, 18).await;
     ph.keys("<F4>").await;
     for (keys, row) in [
         ("j", "Errors"),

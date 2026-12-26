@@ -11,7 +11,7 @@ use helix_view::{
 use tui::buffer::Buffer as Surface;
 
 use super::{
-    frame::{place, Frame, Hit},
+    frame::{Frame, Hit},
     look::{dress, Look},
     paint::*,
     panel::Side,
@@ -23,7 +23,7 @@ impl Frame {
     pub fn begin(&mut self, screen: Rect, cx: &mut Context) -> Rect {
         dress(&mut cx.editor.theme, self.terminal);
         // A command started from a panel took the editor somewhere, so go there too.
-        if self.leaving.is_some() && self.leaving != place(cx.editor) {
+        if self.left(cx.editor) {
             self.set_focus(None);
         }
         self.set_screen(screen);

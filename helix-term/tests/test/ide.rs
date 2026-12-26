@@ -265,33 +265,98 @@ async fn a_colon_from_the_tree_or_the_problems_is_the_command_line() -> anyhow::
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn git_keeps_its_height_in_each_project() -> anyhow::Result<()> {
+async fn the_bottom_keeps_its_height_in_each_project() -> anyhow::Result<()> {
     let kept = tempfile::tempdir()?;
-    let (here, there) = (Path::new("/one/project"), Path::new("/another"));
     let height = |ph: &mut Ph| ph.side(Side::Bottom).height;
-    let open = |project: &'static Path, dir: PathBuf| async move {
+    let open = |project: &'static str, dir: PathBuf| async move {
         let mut ph = Ph::new(AppBuilder::new(), 120, 50).await;
-        ph.frame().remember_in(dir, Some(project));
-        ph.keys("<F2>").await;
+        ph.frame().remember_in(dir, Some(Path::new(project)));
+        ph.keys("<F3>").await;
         ph
     };
-    let mut ph = open(Path::new("/one/project"), kept.path().into()).await;
+    let keys = [("<F2>", "git"), ("<F3>", "terminal"), ("<F4>", "problems")];
+    let mut ph = open("/one/project", kept.path().into()).await;
     assert_eq!(height(&mut ph), 19, "38 percent");
-    ph.keys("<Cmd-{><F3>").await;
-    let terminal = height(&mut ph);
-    assert_eq!(terminal, 8);
-    ph.keys("<F2><C-S-up><C-S-up>").await;
-    assert_eq!(height(&mut ph), 21);
-    ph.keys("<F3>").await;
-    assert_eq!(height(&mut ph), terminal, "its own");
-    ph.keys("<F4>").await;
-    assert_eq!(height(&mut ph), terminal);
+    // At its first height, after the keys, after a drag, and at the least: by key and by click.
+    for (rows, how) in [
+        (19, ""),
+        (21, "<C-S-up><C-S-up>"),
+        (24, "drag"),
+        (10, "down"),
+    ] {
+        match how {
+            "drag" => {
+                let r = ph.side(Side::Bottom);
+                ph.drag((100, r.y - 1), (100, r.y - 4)).await;
+            }
+            "down" => ph.keys(&"<C-S-down>".repeat(20)).await,
+            keys => ph.keys(keys).await,
+        }
+        for (key, id) in keys {
+            if ph.focused() != Some(id) {
+                ph.keys(key).await;
+            }
+            assert_eq!((ph.focused(), height(&mut ph)), (Some(id), rows));
+        }
+        for name in ["Terminal", "Git", "Problems"] {
+            let y = ph.side(Side::Bottom).y;
+            let row = ph.screen()[y as usize].clone();
+            let x = row[..row.find(name).expect("its name")].chars().count();
+            ph.click(LEFT, x as u16, y).await;
+            assert_eq!(height(&mut ph), rows, "{name}");
+            assert_eq!(ph.focused(), Some(name.to_lowercase().as_str()));
+        }
+    }
+    ph.keys("<C-S-up><C-S-up><C-S-up>").await;
+    // A small screen shows less, and forgets nothing.
+    ph.size(120, 20).await;
+    for (key, id) in keys {
+        if ph.focused() != Some(id) {
+            ph.keys(key).await;
+        }
+        assert_eq!(height(&mut ph), 9, "{id}");
+    }
+    ph.size(120, 50).await;
+    assert_eq!(height(&mut ph), 13);
     drop(ph);
 
-    for (project, rows) in [(here, 21), (there, 19)] {
+    for (project, rows) in [("/one/project", 13), ("/another", 19)] {
         let mut ph = open(project, kept.path().into()).await;
-        assert_eq!(height(&mut ph), rows, "{}", project.display());
+        assert_eq!(height(&mut ph), rows, "{project}");
     }
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn saving_from_a_panel_keeps_focus_when_the_text_is_formatted() -> anyhow::Result<()> {
+    let lang = r#"
+        [[language]]
+        name = "phslow"
+        scope = "source.phslow"
+        file-types = ["phslow"]
+        auto-format = true
+        formatter = { command = "sh", args = ["-c", "sleep 0.1; echo first; cat"] }
+    "#;
+    let mut file = tempfile::Builder::new().suffix(".phslow").tempfile()?;
+    std::io::Write::write_all(&mut file, b"one\ntwo\n")?;
+    let app = AppBuilder::new()
+        .with_lang_loader(helpers::test_syntax_loader(Some(lang.into())))
+        .with_file(file.path(), None);
+    let mut ph = Ph::new(app, 120, 40).await;
+    ph.keys("j<F1>:w<ret>").await;
+    for _ in 0..100 {
+        if ph.text() == "first\none\ntwo\n" {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        ph.keys("<F12>").await;
+    }
+    assert_eq!(ph.text(), "first\none\ntwo\n");
+    ph.keys("<F12>").await;
+    assert_eq!(ph.focused(), Some("files"));
+    // Going somewhere still takes focus along.
+    ph.keys(":1<ret>").await;
+    assert_eq!(ph.focused(), None);
     Ok(())
 }
 

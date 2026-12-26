@@ -64,21 +64,6 @@ pub trait Panel {
     fn key(&self) -> &'static str;
     fn side(&self) -> Side;
 
-    /// How big it opens before anyone has resized it: columns at the sides, rows at the bottom.
-    fn first_size(&self, _screen: Rect) -> u16 {
-        match self.side() {
-            Side::Left => 22,
-            Side::Right => 44,
-            Side::Bottom => 8,
-        }
-    }
-
-    /// The fewest rows a bottom panel can work in, its title row included. It is shown that tall
-    /// even when its side is set smaller, screen permitting.
-    fn least_height(&self) -> u16 {
-        0
-    }
-
     /// A quiet word after the name, such as a count.
     fn note(&self) -> Option<String> {
         None

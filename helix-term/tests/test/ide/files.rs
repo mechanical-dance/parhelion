@@ -566,6 +566,55 @@ async fn everything_on_disk_shows() -> anyhow::Result<()> {
     Ok(())
 }
 
+/// Reading many open folders over and over must not take the computer's time.
+#[tokio::test(flavor = "multi_thread")]
+async fn many_files_are_not_read_at_every_pause() -> anyhow::Result<()> {
+    let (mut ph, root) = project(&["big/0"]).await;
+    for i in 0..20_000 {
+        fs::write(root.join(format!("big/{i}")), "")?;
+    }
+    ph.keys("g<ret>").await;
+    ph.wait_until("the files", |ph| ph.rows().len() > 10).await;
+    // What was made by someone else still turns up, without a key for the tree.
+    fs::write(root.join("big/!first"), "")?;
+    ph.wait_until("the new one", |ph| ph.shows("!first")).await;
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn what_git_ignores_steps_back_a_little() -> anyhow::Result<()> {
+    let (mut ph, _) = with_ignored().await?;
+    ph.wait_for_names(&ALL).await;
+    fn ink(ph: &mut Ph, name: &str) -> helix_view::graphics::Style {
+        let (x, y) = ph.find(name);
+        ph.app.parts().1.buffer()[(x, y)].style()
+    }
+    let plain = ink(&mut ph, ".env").fg;
+    let quiet = ink(&mut ph, "target").fg;
+    assert_ne!(quiet, plain, "a folder");
+    assert_eq!(ink(&mut ph, "debug.log").fg, quiet, "a file");
+    // Selected, it looks like any other selected row, with focus and without.
+    for unfocus in [false, true] {
+        let mut looks = Vec::new();
+        for name in ["target", ".env"] {
+            let (x, y) = ph.find(name);
+            ph.keys("<Cmd-{><F1>g").await;
+            while ph.chosen() != name {
+                ph.keys("j").await;
+            }
+            if unfocus {
+                ph.frame().set_focus(None);
+                ph.keys("<F12>").await;
+            }
+            looks.push(ph.app.parts().1.buffer()[(x, y)].style());
+            ph.frame().set_focus(Some(Side::Left));
+            ph.keys("<F12>").await;
+        }
+        assert_eq!(looks[0], looks[1], "without focus: {unfocus}");
+    }
+    Ok(())
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_command_hides_what_git_ignores() -> anyhow::Result<()> {
     let (mut ph, root) = with_ignored().await?;

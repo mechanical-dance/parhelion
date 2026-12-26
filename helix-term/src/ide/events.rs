@@ -93,6 +93,7 @@ impl EditorView {
             self.dismiss_keys(cx);
         }
         let side = self.frame.focus()?;
+        (self.frame.leaving, self.frame.typed_at) = (None, None);
         if reaches_ph(&key) {
             let keeps = {
                 let map = self.keymaps.map();
@@ -108,11 +109,13 @@ impl EditorView {
             }
             return None;
         }
-        self.frame.leaving = None;
         let reply = self.frame.focused_panel()?.key_event(key, cx);
         // Space and `:` are the editor's, from a panel that has no use for them.
         if let (Reply::Pass, key!(' ') | key!(':')) = (&reply, key) {
             self.frame.leaving = place(cx.editor);
+            if key == key!(':') {
+                self.frame.typed_at = Some(doc!(cx.editor).version());
+            }
             return None;
         }
         Some(self.answer(reply, side, cx.editor))
