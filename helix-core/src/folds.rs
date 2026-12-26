@@ -557,10 +557,10 @@ mod tests {
         folds.add(text.slice(..), [(1, 2), (4, 4)]);
         folds.add(text.slice(..), [(2, 3)]);
         // The first line of the last one would be hidden, so that one went too.
-        assert_eq!(folds.all, [4..8]);
+        assert_eq!(folds.all, std::slice::from_ref(&(4..8)));
         // Not the first line, and not the last one without a line break.
         folds.add(text.slice(..), [(0, 2), (3, 6), (5, 9)]);
-        assert_eq!(folds.all, [4..8]);
+        assert_eq!(folds.all, std::slice::from_ref(&(4..8)));
         assert!(folds.starts_after(text.slice(..), 1));
         assert!(!folds.starts_after(text.slice(..), 2));
     }
