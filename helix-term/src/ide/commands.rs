@@ -1,8 +1,8 @@
 //! ph's own commands. They have names like Helix's, so keys, the space menu and the command list
 //! find them the same way.
 
-pub use super::edit::*;
 use super::themes::{self, ThemeList};
+pub use super::{actions::find_action, edit::*, markdown::markdown_view};
 use crate::{commands::Context, compositor, ui::EditorView};
 
 /// Do something with the frame once the key that asked for it is handled.

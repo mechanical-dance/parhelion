@@ -46,6 +46,7 @@ F5 = "chat_panel"
 "Cmd-w" = ":buffer-close"
 "Cmd-/" = "toggle_comments"
 "Cmd-A-l" = ":format"
+"Cmd-A" = "find_action"
 "Cmd-d" = "duplicate_line"
 "A-S-up" = "swap_line_up"
 "A-S-down" = "swap_line_down"
@@ -54,6 +55,7 @@ F5 = "chat_panel"
 const NORMAL: &str = r#"
 "Cmd-f" = "search"
 space.t = "theme_list"
+space.m = "markdown_view"
 "#;
 
 const INSERT: &str = r#"
@@ -153,6 +155,7 @@ mod tests {
     fn editing_keys_are_bound() {
         for mode in [Mode::Normal, Mode::Select, Mode::Insert] {
             for (key, name) in [
+                ("Cmd-A", "find_action"),
                 ("Cmd-d", "duplicate_line"),
                 ("A-S-up", "swap_line_up"),
                 ("A-S-down", "swap_line_down"),
@@ -168,6 +171,10 @@ mod tests {
         ] {
             assert_eq!(command(Mode::Insert, key).as_deref(), Some(name), "{key}");
         }
+        assert_eq!(
+            command(Mode::Normal, "space m").as_deref(),
+            Some("markdown_view")
+        );
         // Only while typing: Helix's own keys stay in normal mode.
         assert_eq!(command(Mode::Normal, "C-a").as_deref(), Some("increment"));
     }
@@ -176,11 +183,11 @@ mod tests {
     #[test]
     fn planned_keys_are_free() {
         for mode in [Mode::Normal, Mode::Insert] {
-            for key in "S-F2 Cmd-A Cmd-k Cmd-K Cmd-t Cmd-minus Cmd-= Cmd-_ Cmd-+".split(' ') {
+            for key in "S-F2 Cmd-k Cmd-K Cmd-t Cmd-minus Cmd-= Cmd-_ Cmd-+".split(' ') {
                 assert_eq!(command(mode, key), None, "{mode:?} {key}");
             }
         }
-        for key in ["space m", "z a", "z f", "z o", "z M", "z R"] {
+        for key in ["z a", "z f", "z o", "z M", "z R"] {
             assert_eq!(command(Mode::Normal, key), None, "{key}");
         }
     }

@@ -13,6 +13,7 @@ use helix_loader::workspace_trust::TrustQuery;
 
 use super::{
     git_state::{Git, Status},
+    markdown::Preview,
     paint::{has, rgb, C},
     panel::{self, Panel, Request, Side},
     state::Memory,
@@ -132,6 +133,12 @@ pub struct Frame {
     git: Git,
     /// The panel that had focus at the last frame.
     had_focus: Option<usize>,
+    /// The Markdown viewer over one of the splits, and whether keys went to it when it was
+    /// last drawn.
+    pub(super) preview: Option<Preview>,
+    pub(super) reading: bool,
+    /// Where the cursor of a search in the viewer is.
+    pub(super) search_cursor: Option<Position>,
 }
 
 impl Default for Frame {
@@ -169,6 +176,9 @@ impl Default for Frame {
             memory: Memory::default(),
             git: Git::default(),
             had_focus: None,
+            preview: None,
+            reading: false,
+            search_cursor: None,
         }
     }
 }
@@ -486,7 +496,9 @@ impl Frame {
     }
 
     pub fn cursor(&self) -> Option<(Option<Position>, CursorKind)> {
-        let side = self.focus()?;
+        let Some(side) = self.focus() else {
+            return self.preview_cursor();
+        };
         Some(self.panels[self.shown(side)?].cursor(self.inside(side)?))
     }
 

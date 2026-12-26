@@ -480,6 +480,8 @@ impl MappableCommand {
         panel_edge_down, "Move the focused panel's edge down",
         theme_list, "Open the theme list",
         copy_path, "Copy the file's path to the clipboard",
+        find_action, "Search every command, with its key",
+        markdown_view, "Read the file as rendered Markdown",
         duplicate_line, "Duplicate the line",
         swap_line_up, "Move the line up",
         swap_line_down, "Move the line down",

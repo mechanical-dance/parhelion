@@ -2,7 +2,8 @@
 
 use helix_view::{
     graphics::Rect,
-    input::{MouseButton, MouseEvent, MouseEventKind},
+    input::{KeyEvent, MouseButton, MouseEvent, MouseEventKind},
+    keyboard::{KeyCode, KeyModifiers},
 };
 use tui::buffer::Buffer as Surface;
 
@@ -72,18 +73,56 @@ impl Item {
     }
 }
 
-/// Keys as people write them: `space k`, `Cmd+W`, `Ctrl+C`.
-pub fn key_label(keys: &[helix_view::input::KeyEvent]) -> String {
-    let one = |k: &helix_view::input::KeyEvent| {
-        let s = k.to_string();
-        for (short, long) in [("Meta-", "Cmd+"), ("C-", "Ctrl+"), ("A-", "Alt+")] {
-            if let Some(k) = s.strip_prefix(short) {
-                return format!("{long}{}", k.to_uppercase());
+/// Keys as people write them: `space k`, `Cmd+W`, `Alt+Shift+Down`.
+pub fn key_label(keys: &[KeyEvent]) -> String {
+    keys.iter().map(one_key).collect::<Vec<_>>().join(" ")
+}
+
+fn one_key(key: &KeyEvent) -> String {
+    let mut held = key.modifiers;
+    let chord = held.intersects(KeyModifiers::SUPER | KeyModifiers::CONTROL | KeyModifiers::ALT);
+    let name: String = match key.code {
+        KeyCode::Char(' ') => "space".into(),
+        // A shifted character stands for itself, except together with Cmd, Ctrl or Alt.
+        KeyCode::Char(c) if chord => {
+            if c.is_ascii_uppercase() {
+                held |= KeyModifiers::SHIFT;
+            }
+            match c {
+                '{' | '}' if held.contains(KeyModifiers::SUPER) => {
+                    held |= KeyModifiers::SHIFT;
+                    if c == '{' { "[" } else { "]" }.into()
+                }
+                c => c.to_ascii_uppercase().to_string(),
             }
         }
-        s
+        KeyCode::Char(c) => c.to_string(),
+        code => {
+            let name = KeyEvent {
+                code,
+                modifiers: KeyModifiers::NONE,
+            }
+            .to_string();
+            let mut rest = name.chars();
+            match rest.next() {
+                Some(first) if !held.is_empty() => first.to_uppercase().chain(rest).collect(),
+                _ => name,
+            }
+        }
     };
-    keys.iter().map(one).collect::<Vec<_>>().join(" ")
+    let mut label = String::new();
+    for (modifier, word) in [
+        (KeyModifiers::SUPER, "Cmd+"),
+        (KeyModifiers::CONTROL, "Ctrl+"),
+        (KeyModifiers::ALT, "Alt+"),
+        (KeyModifiers::SHIFT, "Shift+"),
+    ] {
+        if held.contains(modifier) {
+            label.push_str(word);
+        }
+    }
+    label.push_str(&name);
+    label
 }
 
 pub fn on_file(keys: &ReverseKeymap) -> Vec<Item> {
@@ -294,6 +333,13 @@ mod tests {
         assert_eq!(label("Cmd-w"), "Cmd+W");
         assert_eq!(label("g d"), "g d");
         assert_eq!(label("C-c"), "Ctrl+C");
+        assert_eq!(label("A-S-up"), "Alt+Shift+Up");
+        assert_eq!(label("Cmd-A"), "Cmd+Shift+A");
+        assert_eq!(label("Cmd-{"), "Cmd+Shift+[");
+        assert_eq!(label("Cmd-A-l"), "Cmd+Alt+L");
+        assert_eq!(label("S-tab"), "Shift+Tab");
+        assert_eq!(label("G"), "G");
+        assert_eq!(label("F1"), "F1");
     }
 
     #[test]

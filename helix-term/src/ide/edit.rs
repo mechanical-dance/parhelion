@@ -2,7 +2,9 @@
 //! view toggles. Joining lines is Helix's own `J`.
 
 use helix_core::{line_ending::get_line_ending, Range, RopeSlice, Selection, Transaction};
-use helix_view::editor::{Config, ConfigEvent, LineNumber, WhitespaceRender, WhitespaceRenderValue};
+use helix_view::editor::{
+    Config, ConfigEvent, LineNumber, WhitespaceRender, WhitespaceRenderValue,
+};
 
 use crate::commands::Context;
 
@@ -19,7 +21,10 @@ fn parts(text: RopeSlice, line: usize) -> (String, &'static str) {
     let slice = text.line(line);
     let end = get_line_ending(&slice);
     let body = slice.len_chars() - end.map_or(0, |e| e.len_chars());
-    (slice.slice(..body).to_string(), end.map_or("", |e| e.as_str()))
+    (
+        slice.slice(..body).to_string(),
+        end.map_or("", |e| e.as_str()),
+    )
 }
 
 /// What to replace to edit the line of the primary cursor, and where the cursor goes.
