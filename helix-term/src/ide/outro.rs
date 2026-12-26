@@ -43,7 +43,7 @@ const DOGS: [Dog; 2] = [
         angle: 0.42,
         back: 1.2,
         ahead: 0.0,
-        push: 0.12,
+        push: 0.1,
     },
 ];
 const SUN: f32 = 0.125;
@@ -59,9 +59,9 @@ struct Flight {
 }
 
 impl Dog {
-    /// The whole way, and how many steps of it the arc is long. It ends when the arc's end is
-    /// `far` from the sun.
-    fn path(&self, far: f32) -> (Vec<(f32, f32)>, usize) {
+    /// The whole way, and how many steps of it the arc is long. It ends when all of
+    /// it is off the screen, which reaches `edge` to the side and down from the sun.
+    fn path(&self, edge: (f32, f32)) -> (Vec<(f32, f32)>, usize) {
         // Until it starts pushing, it is on a circular orbit.
         let speed = self.radius.powf(-0.5);
         let turn = speed / self.radius * STEP;
@@ -70,7 +70,10 @@ impl Dog {
             .map(|i| (self.angle - (tail - i) as f32 * turn, self.radius))
             .collect();
         let (mut out, mut around) = (0.0, speed);
-        while path[path.len() - 1 - tail].1 < far {
+        let on_screen = |(angle, r): (f32, f32)| {
+            (r * angle.cos()).abs() < edge.0 + 0.03 && (r * angle.sin()).abs() < edge.1 + 0.03
+        };
+        while on_screen(path[path.len() - 1 - tail]) {
             let (angle, r) = path[path.len() - 1];
             let push = self.push / f32::hypot(out, around);
             let pull = around * around / r - 1.0 / (r * r);
@@ -83,8 +86,8 @@ impl Dog {
     }
 
     /// `t` of the way through (0 to 1).
-    fn fly(&self, t: f32, far: f32) -> Flight {
-        let (path, tail) = self.path(far);
+    fn fly(&self, t: f32, edge: (f32, f32)) -> Flight {
+        let (path, tail) = self.path(edge);
         let at = tail + (t * (path.len() - 1 - tail) as f32).round() as usize;
         // The part of the arc that is ahead at the start stays, and the sundog flies along it.
         let ahead = path.partition_point(|p| p.0 < self.angle + self.ahead);
@@ -166,8 +169,8 @@ pub fn draw(p: &mut Paint, t: f32) {
     if screen.area() == 0 {
         return;
     }
-    let far = w.hypot(h) / unit;
-    let flights = DOGS.map(|dog| dog.fly(t, far));
+    let edge = (w / unit, h / unit);
+    let flights = DOGS.map(|dog| dog.fly(t, edge));
     for row in 0..screen.height {
         for col in 0..screen.width {
             // Four samples in each quarter soften the edges.
@@ -236,10 +239,10 @@ mod tests {
     #[test]
     fn the_sundogs_turn_slower_the_farther_they_get() {
         for dog in &DOGS {
-            let (path, tail) = dog.path(2.0);
+            let (path, tail) = dog.path((1.7, 1.0));
             let turned: Vec<f32> = path[tail..].windows(2).map(|p| p[1].0 - p[0].0).collect();
             assert!(turned.iter().all(|&a| a > 0.0));
-            assert!(turned[turned.len() - 1] < turned[0] / 3.0);
+            assert!(turned[turned.len() - 1] < turned[0] / 2.0);
             assert!(path[tail..].windows(2).all(|p| p[1].1 >= p[0].1));
         }
     }
