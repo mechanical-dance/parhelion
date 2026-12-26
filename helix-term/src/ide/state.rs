@@ -1,6 +1,7 @@
 //! What ph remembers: the theme and the side panels' widths everywhere, and each project's open
 //! panels, files and bottom panel height. `ph` or `ph <folder>` brings a project back; `ph <file>`
-//! only opens that file and leaves the project's memory alone, so using ph to write a commit message can't replace it.
+//! shares only the height of the project the file is in, so using ph to write a commit message
+//! can't replace the panels and files.
 
 use std::{
     fs, io,
@@ -20,8 +21,6 @@ pub struct Project {
     panels: Vec<String>,
     /// The file in the focused split.
     current: usize,
-    /// How tall the bottom panel was left here, whatever it showed.
-    bottom_height: Option<u16>,
     files: Vec<File>,
 }
 
@@ -39,6 +38,20 @@ struct File {
 struct Sizes {
     left: Option<u16>,
     right: Option<u16>,
+}
+
+/// How tall the bottom panel was left in a project, whatever it showed. Apart from the rest, which
+/// a single file must neither change nor seem to have started.
+#[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+struct Height {
+    bottom: Option<u16>,
+}
+
+/// The project a file is in: the one `ph` would open in the file's folder.
+pub fn project_of(file: &Path) -> PathBuf {
+    let file = helix_stdx::path::canonicalize(file);
+    helix_loader::find_workspace_in(file.parent().unwrap_or(&file)).0
 }
 
 /// Something kept in a file, written only when it changed.
@@ -86,6 +99,7 @@ fn write(file: &Path, text: &str) -> io::Result<()> {
 pub struct Memory {
     dir: Option<PathBuf>,
     sizes: Option<Kept<Sizes>>,
+    height: Option<Kept<Height>>,
     /// Only when ph was started for a project.
     project: Option<Kept<Project>>,
     theme: Option<String>,
@@ -94,25 +108,30 @@ pub struct Memory {
 
 impl Frame {
     /// Start remembering in `dir`, and take up what was remembered. `project` is the project's
-    /// folder, if ph was started for one.
-    pub fn remember_in(&mut self, dir: PathBuf, project: Option<&Path>) {
+    /// folder; `whole` when ph was started for all of it and not for a file in it.
+    pub fn remember_in(&mut self, dir: PathBuf, project: Option<&Path>, whole: bool) {
         let sizes = Kept::<Sizes>::read(dir.join("panel-sizes.toml"));
-        if let Some(s) = &sizes.now {
-            self.set_sizes([s.left, s.right, None]);
-        }
-        let project = project.map(|path| {
+        let file = project.map(|path| {
             let name = path.to_string_lossy().replace(['/', '\\', ':'], "%");
-            let kept = Kept::<Project>::read(dir.join("projects").join(name + ".toml"));
+            name + ".toml"
+        });
+        let height = file
+            .as_ref()
+            .map(|file| Kept::<Height>::read(dir.join("heights").join(file)));
+        let [left, right] = sizes.now.as_ref().map_or([None; 2], |s| [s.left, s.right]);
+        let bottom = height.as_ref().and_then(|h| h.now.as_ref()?.bottom);
+        self.set_sizes([left, right, bottom]);
+        let project = file.filter(|_| whole).map(|file| {
+            let kept = Kept::<Project>::read(dir.join("projects").join(file));
             if let Some(p) = &kept.now {
                 self.reopen(&p.panels);
-                let [left, right, _] = self.sizes();
-                self.set_sizes([left, right, p.bottom_height]);
             }
             kept
         });
         self.memory = Memory {
             dir: Some(dir),
             sizes: Some(sizes),
+            height,
             project,
             theme: None,
             _flag: Flag::raise(),
@@ -176,12 +195,8 @@ impl Frame {
                 self.memory.theme = Some(name.into());
             }
         }
-        let [left, right, bottom_height] = self.sizes();
-        let sizes = Sizes { left, right };
+        self.note_sizes();
         let panels = self.open_ids();
-        if let Some(kept) = &mut self.memory.sizes {
-            kept.now = Some(sizes);
-        }
         let Some(kept) = &mut self.memory.project else {
             return;
         };
@@ -191,7 +206,6 @@ impl Frame {
             .map(|v| (v.id, v.doc));
         let mut now = Project {
             panels,
-            bottom_height,
             ..Default::default()
         };
         for doc in editor.documents() {
@@ -217,9 +231,23 @@ impl Frame {
         kept.now = Some(now);
     }
 
+    fn note_sizes(&mut self) {
+        let [left, right, bottom] = self.sizes();
+        if let Some(kept) = &mut self.memory.sizes {
+            kept.now = Some(Sizes { left, right });
+        }
+        // Nothing to keep until the bottom has been open.
+        if let Some(kept) = self.memory.height.as_mut().filter(|_| bottom.is_some()) {
+            kept.now = Some(Height { bottom });
+        }
+    }
+
     /// Write what changed.
     pub(super) fn save(&mut self) {
         if let Some(kept) = &mut self.memory.sizes {
+            kept.save();
+        }
+        if let Some(kept) = &mut self.memory.height {
             kept.save();
         }
         if let Some(kept) = &mut self.memory.project {
@@ -275,14 +303,11 @@ mod tests {
 
     /// What `note` does, without an editor.
     fn noted(f: &mut Frame) {
-        let [left, right, bottom_height] = f.sizes();
-        let sizes = Sizes { left, right };
+        f.note_sizes();
         let project = Project {
             panels: f.open_ids(),
-            bottom_height,
             ..Default::default()
         };
-        f.memory.sizes.as_mut().unwrap().now = Some(sizes);
         if let Some(kept) = &mut f.memory.project {
             kept.now = Some(project);
         }
@@ -294,7 +319,7 @@ mod tests {
         let here = Path::new("/some/project");
         let open = |project: Option<&Path>| {
             let mut f = Frame::default();
-            f.remember_in(dir.path().into(), project);
+            f.remember_in(dir.path().into(), project, true);
             f
         };
         let mut f = open(Some(here));
@@ -323,6 +348,62 @@ mod tests {
     }
 
     #[test]
+    fn a_single_file_shares_only_the_height() {
+        let dir = tempfile::tempdir().unwrap();
+        let here = Path::new("/some/project");
+        let open = |whole| {
+            let mut f = Frame::default();
+            f.remember_in(dir.path().into(), Some(here), whole);
+            f
+        };
+        // With nothing remembered yet, the project still starts as a new one afterward.
+        let mut f = open(false);
+        noted(&mut f);
+        drop(f);
+        assert!(!dir.path().join("heights").exists(), "no height yet");
+        let mut f = open(false);
+        f.set_sizes([None, None, Some(17)]);
+        noted(&mut f);
+        drop(f);
+        let mut f = open(true);
+        assert_eq!(f.sizes()[2], Some(17));
+        assert!(f.start_project());
+        assert_eq!(f.open_ids(), ["files"]);
+
+        // What the project remembers stays exactly as it is.
+        f.reopen(&["terminal".into()]);
+        f.set_sizes([None, None, Some(21)]);
+        noted(&mut f);
+        drop(f);
+        let file = dir.path().join("projects").join("%some%project.toml");
+        let before = fs::read_to_string(&file).unwrap();
+        let mut f = open(false);
+        assert_eq!((f.sizes()[2], f.open_ids().len()), (Some(21), 0));
+        assert!(!f.start_project());
+        f.set_sizes([None, None, Some(14)]);
+        noted(&mut f);
+        drop(f);
+        assert_eq!(fs::read_to_string(&file).unwrap(), before);
+        let f = open(true);
+        assert_eq!(f.sizes()[2], Some(14));
+        assert_eq!(f.open_ids(), ["files", "terminal"]);
+    }
+
+    #[test]
+    fn the_project_a_file_is_in() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = dir.path().join("project");
+        fs::create_dir_all(project.join(".git")).unwrap();
+        fs::create_dir_all(project.join("src")).unwrap();
+        for file in ["a.txt", "src/a.rs", "src/../new.txt", ".git/COMMIT_EDITMSG"] {
+            assert_eq!(project_of(&project.join(file)), project, "{file}");
+        }
+        let alone = dir.path().join("alone");
+        fs::create_dir(&alone).unwrap();
+        assert_eq!(project_of(&alone.join("a.txt")), alone);
+    }
+
+    #[test]
     fn files_from_before_still_load() {
         let dir = tempfile::tempdir().unwrap();
         let sizes = dir.path().join("panel-sizes.toml");
@@ -332,7 +413,7 @@ mod tests {
                    [[files]]\npath = \"/some/project/a\"\nline = 3\ncolumn = 1\n";
         write(&project, old).unwrap();
         let mut f = Frame::default();
-        f.remember_in(dir.path().into(), Some(Path::new("/some/project")));
+        f.remember_in(dir.path().into(), Some(Path::new("/some/project")), true);
         // The one height all projects shared is let go: the bottom opens as if for the first time.
         assert_eq!(f.sizes(), [Some(30), Some(50), None]);
         assert_eq!(f.open_ids(), ["files", "git"]);
@@ -346,7 +427,7 @@ mod tests {
         let start = |project: Option<&Path>| {
             let mut f = Frame::default();
             f.set_screen(helix_view::graphics::Rect::new(0, 0, 170, 48));
-            f.remember_in(dir.path().into(), project);
+            f.remember_in(dir.path().into(), project, true);
             let started = f.start_project();
             (started, f.open_ids(), f.focused_id())
         };
@@ -360,7 +441,7 @@ mod tests {
 
         // What was remembered wins, even if it is nothing.
         let mut f = Frame::default();
-        f.remember_in(dir.path().into(), Some(here));
+        f.remember_in(dir.path().into(), Some(here), true);
         f.memory.project.as_mut().unwrap().now = Some(Project::default());
         drop(f);
         assert_eq!(start(Some(here)), (true, Vec::new(), None));
@@ -371,7 +452,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         fs::write(dir.path().join("panel-sizes.toml"), "left = nonsense").unwrap();
         let mut f = Frame::default();
-        f.remember_in(dir.path().into(), None);
+        f.remember_in(dir.path().into(), None, false);
         assert_eq!(f.sizes(), [None; 3]);
     }
 }

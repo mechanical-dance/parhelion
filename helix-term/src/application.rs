@@ -138,15 +138,23 @@ impl Application {
         }));
         let mut editor_view = Box::new(ui::EditorView::new(Keymaps::new(keys)));
         // ph: bring back panels and sizes. The open files are a project's, so they only come back
-        // for `ph` and `ph <folder>`.
+        // for `ph` and `ph <folder>`; a file shares its project's bottom height.
         let bare = args.files.is_empty();
         let whole_project = !args.load_tutor && args.files.keys().all(|p| p.is_dir());
         if !cfg!(feature = "integration") {
-            let project =
-                (whole_project && stdin().is_terminal()).then(|| helix_loader::find_workspace().0);
-            editor_view
-                .frame
-                .remember_in(helix_loader::data_dir(), project.as_deref());
+            let project = if whole_project {
+                stdin()
+                    .is_terminal()
+                    .then(|| helix_loader::find_workspace().0)
+            } else {
+                let file = args.files.keys().find(|p| !p.is_dir());
+                file.map(|file| crate::ide::state::project_of(file))
+            };
+            editor_view.frame.remember_in(
+                helix_loader::data_dir(),
+                project.as_deref(),
+                whole_project,
+            );
             editor_view
                 .frame
                 .set_terminal(terminal.backend().terminal_background());

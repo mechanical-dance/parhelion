@@ -269,9 +269,9 @@ async fn a_colon_from_the_tree_or_the_problems_is_the_command_line() -> anyhow::
 async fn the_bottom_keeps_its_height_in_each_project() -> anyhow::Result<()> {
     let kept = tempfile::tempdir()?;
     let height = |ph: &mut Ph| ph.side(Side::Bottom).height;
-    let open = |project: &'static str, dir: PathBuf| async move {
+    let open = |project: &'static str, dir: PathBuf, whole: bool| async move {
         let mut ph = Ph::new(AppBuilder::new(), 120, 50).await;
-        ph.frame().remember_in(dir, Some(Path::new(project)));
+        ph.frame().remember_in(dir, Some(Path::new(project)), whole);
         ph.keys("<F3>").await;
         ph
     };
@@ -281,7 +281,7 @@ async fn the_bottom_keeps_its_height_in_each_project() -> anyhow::Result<()> {
         ("<F3>", "terminal"),
         ("<F4>", "problems"),
     ];
-    let mut ph = open("/one/project", kept.path().into()).await;
+    let mut ph = open("/one/project", kept.path().into(), true).await;
     assert_eq!(height(&mut ph), 19, "38 percent");
     // At its first height, after the keys, after a drag, and at the least: by key and by click.
     for (rows, how) in [
@@ -326,10 +326,25 @@ async fn the_bottom_keeps_its_height_in_each_project() -> anyhow::Result<()> {
     assert_eq!(height(&mut ph), 13);
     drop(ph);
 
-    for (project, rows) in [("/one/project", 13), ("/another", 19)] {
-        let mut ph = open(project, kept.path().into()).await;
+    for (project, whole, rows) in [
+        ("/one/project", true, 13),
+        ("/one/project", false, 13),
+        ("/another", true, 19),
+    ] {
+        let mut ph = open(project, kept.path().into(), whole).await;
         assert_eq!(height(&mut ph), rows, "{project}");
     }
+    // Left at another height from a single file.
+    let mut ph = open("/one/project", kept.path().into(), false).await;
+    ph.keys("<C-S-up><C-S-up>").await;
+    drop(ph);
+    let mut ph = Ph::new(AppBuilder::new(), 120, 50).await;
+    let project = Some(Path::new("/one/project"));
+    ph.frame().remember_in(kept.path().into(), project, true);
+    if ph.focused() != Some("terminal") {
+        ph.keys("<F3>").await;
+    }
+    assert_eq!(height(&mut ph), 15);
     Ok(())
 }
 
