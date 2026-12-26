@@ -70,7 +70,7 @@ impl EditorView {
                 DONE
             }
             Event::FocusGained => {
-                self.frame.refresh_git();
+                self.frame.files_changed(false);
                 None
             }
             Event::IdleTimeout => {

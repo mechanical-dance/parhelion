@@ -49,6 +49,12 @@ pub trait Panel {
     /// Before every frame, shown or not: what the title row says may depend on the editor.
     fn update(&mut self, _editor: &Editor) {}
 
+    /// One of the typed commands that belongs to this panel.
+    fn command(&mut self, _name: &str, _editor: &mut Editor) {}
+
+    /// A file was just saved here, or ph has focus again and files may have changed elsewhere.
+    fn files_changed(&mut self, _saved: bool) {}
+
     /// Draw the inside. The frame has already drawn the title row and the background.
     fn draw(&mut self, area: Rect, focused: bool, paint: &mut Paint, cx: &mut Context);
 

@@ -2,9 +2,19 @@
 
 Every "bad" is an error and every "meh" a warning. It offers to turn "bad" into "good", to
 silence a line with "# noqa", and to fix all of them at once.
+
+By itself it publishes what it finds. With one of these it is asked instead, and only knows
+the files it has been shown:
+
+  pull       like a linter
+  workspace  answers for every file at once, and never for one
+  held       offers to answer for every file, and never does
+  stuck      never answers
 """
 
 import json
+import os
+import pathlib
 import sys
 import time
 
@@ -13,6 +23,27 @@ documents = {}
 quiet = sys.argv[1:] == ["quiet"]
 # With "slow" it takes its time to start, and says everything twice.
 slow = sys.argv[1:] == ["slow"]
+asked = sys.argv[1] if sys.argv[1:] in (["pull"], ["workspace"], ["held"], ["stuck"]) else None
+# Where it writes down what it was shown and told, for the tests to read.
+root = None
+
+
+def note(what, uri=""):
+    if asked and root:
+        with open(os.path.join(root, ".fake-log"), "a") as log:
+            log.write(f"{what} {uri.rsplit('/', 1)[-1]}".strip() + "\n")
+
+
+def report(uri, text):
+    return {"kind": "full", "items": problems(text)}
+
+
+def everything():
+    found = []
+    for path in sorted(pathlib.Path(root).rglob("*.phws")):
+        uri = path.as_uri()
+        found.append({"uri": uri, "version": None, **report(uri, path.read_text())})
+    return {"items": found}
 
 
 def read():
@@ -47,6 +78,8 @@ def problems(text):
         for word, severity, message in (("bad", 1, "this is bad"), ("meh", 2, "this is meh")):
             column = line.find(word)
             if column >= 0:
+                # Columns count UTF-16 units unless the server says otherwise.
+                column = len(line[:column].encode("utf-16-le")) // 2
                 found.append(
                     {
                         "range": span(number, column, column + len(word)),
@@ -59,7 +92,7 @@ def problems(text):
 
 
 def publish(uri):
-    if quiet:
+    if quiet or asked:
         return
     send(
         {
@@ -113,11 +146,33 @@ while True:
             "textDocumentSync": 1,
             "codeActionProvider": {"codeActionKinds": ["quickfix", "source.fixAll"]},
         }
+        if params.get("rootUri"):
+            root = params["rootUri"].removeprefix("file://")
+        if asked:
+            capabilities["diagnosticProvider"] = {
+                "interFileDependencies": False,
+                "workspaceDiagnostics": asked in ("workspace", "held"),
+            }
         send({"id": number, "result": {"capabilities": capabilities}})
     elif method == "textDocument/didOpen":
         uri = params["textDocument"]["uri"]
         documents[uri] = params["textDocument"]["text"]
+        note("open", uri)
         publish(uri)
+    elif method == "textDocument/didClose":
+        uri = params["textDocument"]["uri"]
+        documents.pop(uri, None)
+        note("close", uri)
+    elif method == "textDocument/diagnostic":
+        uri = params["textDocument"]["uri"]
+        if asked in ("pull", "held"):
+            send({"id": number, "result": report(uri, documents.get(uri, ""))})
+    elif method == "workspace/diagnostic":
+        note("workspace")
+        if asked == "workspace":
+            send({"id": number, "result": everything()})
+    elif method == "$/cancelRequest":
+        note("cancel")
     elif method == "textDocument/didChange":
         uri = params["textDocument"]["uri"]
         documents[uri] = params["contentChanges"][-1]["text"]
