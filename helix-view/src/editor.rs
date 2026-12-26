@@ -1279,6 +1279,10 @@ pub struct Editor {
     pub macro_replaying: Vec<char>,
     pub language_servers: helix_lsp::Registry,
     pub diagnostics: Diagnostics,
+    // ph:
+    /// Counts the changes to `diagnostics` of files that aren't open, so that what is made from
+    /// them can be kept.
+    pub diagnostics_generation: u64,
     pub diff_providers: DiffProviderRegistry,
 
     pub debug_adapters: dap::registry::Registry,
@@ -1429,6 +1433,7 @@ impl Editor {
             theme: theme_loader.default(),
             language_servers,
             diagnostics: Diagnostics::new(),
+            diagnostics_generation: 0, // ph:
             diff_providers: DiffProviderRegistry::default(),
             debug_adapters: dap::registry::Registry::new(),
             breakpoints: HashMap::new(),

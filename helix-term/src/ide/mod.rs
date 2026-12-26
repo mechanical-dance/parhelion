@@ -17,6 +17,9 @@ pub mod menu;
 pub mod paint;
 pub mod panel;
 mod problems;
+mod scan;
+#[cfg(feature = "integration")]
+pub use scan::set_project;
 pub mod state;
 pub mod status;
 pub mod themes;

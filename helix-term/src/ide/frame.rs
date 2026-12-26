@@ -299,6 +299,21 @@ impl Frame {
         self.git.refresh();
     }
 
+    /// A save, or a return to ph.
+    pub fn files_changed(&mut self, saved: bool) {
+        self.refresh_git();
+        for panel in &mut self.panels {
+            panel.files_changed(saved);
+        }
+    }
+
+    /// Open a panel and give it one of its commands.
+    pub fn command(&mut self, id: &str, name: &str, editor: &mut Editor) {
+        let Some(i) = self.find(id) else { return };
+        self.show(i);
+        self.panels[i].command(name, editor);
+    }
+
     // ------------------------------------------------------------ layout
 
     /// The terminal's own background, which transparent themes are mixed from.

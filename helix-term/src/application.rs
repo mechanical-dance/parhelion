@@ -648,9 +648,9 @@ impl Application {
         );
 
         doc.set_last_saved_revision(doc_save_event.revision, doc_save_event.save_time);
-        // ph: a saved file may change what git says
+        // ph: a saved file may change what git says, and what a scan found
         if let Some(view) = self.compositor.find::<ui::EditorView>() {
-            view.frame.refresh_git();
+            view.frame.files_changed(true);
         }
 
         let lines = doc_save_event.text.len_lines();
@@ -998,6 +998,7 @@ impl Application {
                         }
 
                         self.editor.diagnostics.retain(|_, diags| !diags.is_empty());
+                        self.editor.diagnostics_generation += 1; // ph:
 
                         // Clear any diagnostics for documents with this server open.
                         for doc in self.editor.documents_mut() {

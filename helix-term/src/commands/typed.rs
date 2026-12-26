@@ -1807,6 +1807,28 @@ fn fix_all(cx: &mut compositor::Context, _args: Args, event: PromptEvent) -> any
 }
 
 // ph:
+fn scan_project(
+    cx: &mut compositor::Context,
+    _args: Args,
+    event: PromptEvent,
+) -> anyhow::Result<()> {
+    if event != PromptEvent::Validate {
+        return Ok(());
+    }
+    cx.jobs.callback(async {
+        Ok(job::Callback::EditorCompositor(Box::new(
+            |editor: &mut Editor, compositor: &mut Compositor| {
+                let Some(view) = compositor.find::<ui::EditorView>() else {
+                    return;
+                };
+                view.frame.command("problems", "scan", editor);
+            },
+        )))
+    });
+    Ok(())
+}
+
+// ph:
 /// Apply the language servers' fix-all actions to the file in use, then format it: many linters
 /// fix through formatting and offer no fix-all edit at all.
 pub fn fix_all_file(editor: &mut Editor, jobs: &mut crate::job::Jobs) {
@@ -3703,7 +3725,18 @@ pub const TYPABLE_COMMAND_LIST: &[TypableCommand] = &[
             ..Signature::DEFAULT
         },
     },
-    // ph: the next two
+    // ph: the next three
+    TypableCommand {
+        name: "scan-project",
+        aliases: &[],
+        doc: "List the problems of the whole project in the Problems panel, asking the running language servers.",
+        fun: scan_project,
+        completer: CommandCompleter::none(),
+        signature: Signature {
+            positionals: (0, Some(0)),
+            ..Signature::DEFAULT
+        },
+    },
     TypableCommand {
         name: "ignore-diagnostic",
         aliases: &[],

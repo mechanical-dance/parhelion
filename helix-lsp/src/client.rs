@@ -52,6 +52,29 @@ fn workspace_for_uri(uri: lsp::Url) -> WorkspaceFolder {
     }
 }
 
+// ph:
+/// Who has a document open at a server.
+#[derive(Debug, Clone, Copy)]
+enum Holder {
+    Editor,
+    /// Borrowed by this many scans of the project.
+    Scan(usize),
+}
+
+// ph:
+/// A request that is cancelled if nobody waits for its answer any more.
+struct Waiting<'a>(&'a Client, Option<jsonrpc::Id>);
+
+impl Drop for Waiting<'_> {
+    fn drop(&mut self) {
+        if let Some(jsonrpc::Id::Num(id)) = self.1.take() {
+            let id = lsp::NumberOrString::Number(id as i32);
+            self.0
+                .notify::<lsp::notification::Cancel>(lsp::CancelParams { id });
+        }
+    }
+}
+
 #[derive(Debug)]
 pub struct Client {
     id: LanguageServerId,
@@ -65,6 +88,9 @@ pub struct Client {
     root_path: std::path::PathBuf,
     root_uri: Option<lsp::Url>,
     workspace_folders: Mutex<Vec<lsp::WorkspaceFolder>>,
+    // ph:
+    /// The documents the server has been told are open, and by whom.
+    opened: Mutex<std::collections::HashMap<lsp::Url, Holder>>,
     initialize_notify: Arc<Notify>,
     /// Notified by the transport once `exit` has been flushed to the server's stdin.
     shutdown_flushed: Arc<Notify>,
@@ -266,6 +292,7 @@ impl Client {
             root_path,
             root_uri,
             workspace_folders: Mutex::new(workspace_folders),
+            opened: Default::default(), // ph:
             initialize_notify: initialize_notify.clone(),
             shutdown_flushed,
         };
@@ -465,8 +492,20 @@ impl Client {
     where
         R::Params: serde::Serialize,
     {
+        self.call_as::<R>(self.next_request_id(), params, timeout_secs) // ph:
+    }
+
+    // ph:
+    fn call_as<R: lsp::request::Request>(
+        &self,
+        id: jsonrpc::Id,
+        params: &R::Params,
+        timeout_secs: u64,
+    ) -> impl Future<Output = Result<R::Result>>
+    where
+        R::Params: serde::Serialize,
+    {
         let server_tx = self.server_tx.clone();
-        let id = self.next_request_id();
 
         // It's important that this is not part of the future so that it gets executed right away
         // and the request order stays consistent.
@@ -974,12 +1013,22 @@ impl Client {
         doc: &Rope,
         language_id: String,
     ) {
+        // ph: the editor's own takes over from a scan that has it open
+        let mut opened = self.opened.lock();
+        if let Some(Holder::Scan(_)) = opened.insert(uri.clone(), Holder::Editor) {
+            self.tell_closed(uri.clone());
+        }
+        self.tell_open(uri, version, String::from(doc), language_id);
+    }
+
+    // ph:
+    fn tell_open(&self, uri: lsp::Url, version: i32, text: String, language_id: String) {
         self.notify::<lsp::notification::DidOpenTextDocument>(lsp::DidOpenTextDocumentParams {
             text_document: lsp::TextDocumentItem {
                 uri,
                 language_id,
                 version,
-                text: String::from(doc),
+                text,
             },
         })
     }
@@ -1140,8 +1189,93 @@ impl Client {
     }
 
     pub fn text_document_did_close(&self, text_document: lsp::TextDocumentIdentifier) {
+        // ph:
+        let mut opened = self.opened.lock();
+        opened.remove(&text_document.uri);
+        self.tell_closed(text_document.uri);
+    }
+
+    // ph:
+    fn tell_closed(&self, uri: lsp::Url) {
         self.notify::<lsp::notification::DidCloseTextDocument>(lsp::DidCloseTextDocumentParams {
-            text_document,
+            text_document: lsp::TextDocumentIdentifier { uri },
+        })
+    }
+
+    // ph:
+    /// Show the server a file the editor doesn't have open. False when the editor has it, and
+    /// then nothing is sent. A true must be followed by [`Self::give_back`].
+    pub fn borrow_document(&self, uri: &lsp::Url, text: String, language_id: String) -> bool {
+        let mut opened = self.opened.lock();
+        let held = match opened.get(uri) {
+            Some(Holder::Editor) => return false,
+            Some(&Holder::Scan(n)) => n,
+            None => 0,
+        };
+        // A scan that is being given up may still have the old text there.
+        if held > 0 {
+            self.tell_closed(uri.clone());
+        }
+        opened.insert(uri.clone(), Holder::Scan(held + 1));
+        self.tell_open(uri.clone(), 0, text, language_id);
+        true
+    }
+
+    // ph:
+    /// Close a borrowed file, unless another scan still has it or the editor has taken it.
+    pub fn give_back(&self, uri: &lsp::Url) {
+        let mut opened = self.opened.lock();
+        match opened.get(uri) {
+            Some(&Holder::Scan(n)) if n > 1 => {
+                opened.insert(uri.clone(), Holder::Scan(n - 1));
+            }
+            Some(Holder::Scan(_)) => {
+                opened.remove(uri);
+                self.tell_closed(uri.clone());
+            }
+            _ => {}
+        }
+    }
+
+    // ph:
+    /// The folders this server was started for or told about.
+    pub fn folders(&self) -> Vec<PathBuf> {
+        let told = self.workspace_folders.lock();
+        let told = told.iter().filter_map(|f| f.uri.to_file_path().ok());
+        std::iter::once(self.root_path.clone())
+            .chain(told)
+            .collect()
+    }
+
+    // ph:
+    /// Ask for the problems of the whole workspace, if the server offers that. It may hold the
+    /// request for as long as it has nothing to say, so dropping the answer cancels it.
+    pub fn workspace_diagnostic(
+        &self,
+    ) -> Option<impl Future<Output = Result<lsp::WorkspaceDiagnosticReportResult>> + '_> {
+        let options = match self.capabilities().diagnostic_provider.as_ref()? {
+            lsp::DiagnosticServerCapabilities::Options(options) => options,
+            lsp::DiagnosticServerCapabilities::RegistrationOptions(options) => {
+                &options.diagnostic_options
+            }
+        };
+        if !options.workspace_diagnostics {
+            return None;
+        }
+        let params = lsp::WorkspaceDiagnosticParams {
+            identifier: options.identifier.as_deref().map(Into::into),
+            previous_result_ids: Vec::new(),
+            work_done_progress_params: lsp::WorkDoneProgressParams::default(),
+            partial_result_params: lsp::PartialResultParams::default(),
+        };
+        let id = self.next_request_id();
+        let answer =
+            self.call_as::<lsp::request::WorkspaceDiagnosticRequest>(id.clone(), &params, 600);
+        let mut waiting = Waiting(self, Some(id));
+        Some(async move {
+            let answer = answer.await;
+            waiting.1 = None;
+            answer
         })
     }
 

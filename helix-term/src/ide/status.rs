@@ -3,6 +3,7 @@
 //! Git, problem and language server parts are elements like any other.
 
 use helix_core::{coords_at_pos, diagnostic::Severity};
+use helix_lsp::Client;
 use helix_view::{
     document::{Mode, DEFAULT_LANGUAGE_NAME},
     editor::{StatusLineConfig, StatusLineElement as E},
@@ -82,14 +83,19 @@ pub fn scope(severity: Severity) -> &'static str {
 
 /// The file's language server: at work, still starting, or fine.
 pub fn server(context: &RenderContext) -> Option<String> {
-    let servers: Vec<_> = context.doc.language_servers().collect();
+    // A file keeps a server that has died.
+    let alive = |server: &&Client| {
+        let servers = &context.editor.language_servers;
+        servers.get_by_id(server.id()).is_some()
+    };
+    let servers: Vec<_> = context.doc.language_servers().filter(alive).collect();
     let busy = servers.iter().find_map(|server| {
         let frame = context.spinners.get(server.id())?.frame()?;
         Some(format!("{} {frame}", server.name()))
     });
     busy.or_else(|| {
-        let starting = context.doc.starting_language_server();
-        starting.map(|name| format!("{name} starting"))
+        let starting = context.doc.starting_language_servers().find(alive);
+        starting.map(|server| format!("{} starting", server.name()))
     })
     .or_else(|| {
         servers
