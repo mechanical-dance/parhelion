@@ -193,7 +193,9 @@ impl Frame {
             ..Default::default()
         };
         for doc in editor.documents() {
-            let Some(path) = doc.path() else { continue };
+            let Some(path) = doc.path().filter(|p| !super::git::is_message(p)) else {
+                continue;
+            };
             let selection = focused
                 .and_then(|(view, _)| doc.selections().get(&view))
                 .or_else(|| doc.selections().values().next());

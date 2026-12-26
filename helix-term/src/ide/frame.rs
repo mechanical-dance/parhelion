@@ -375,14 +375,10 @@ impl Frame {
         let Some(view) = editor.tree.try_get(editor.tree.focus) else {
             return;
         };
-        let parent = editor
-            .document(view.doc)
-            .and_then(|doc| doc.path()?.parent());
-        let mut dir = parent.map_or_else(helix_stdx::env::current_working_dir, Into::into);
-        // A commit message is written inside the git directory, which has no status of its own.
-        if let Some(git) = dir.ancestors().find(|a| a.ends_with(".git")) {
-            dir = git.parent().unwrap_or(git).into();
+        if editor.document(view.doc).is_none() {
+            return;
         }
+        let dir = super::git::folder(editor, None);
         self.git.watch(&dir, || {
             let workspace = helix_loader::find_workspace_in(&dir).0;
             let trust = editor.workspace_trust.query(&workspace, TrustQuery::Git);

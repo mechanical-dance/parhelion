@@ -186,6 +186,8 @@ fn buffer_close_by_ids_impl(
     let (modified_ids, modified_names): (Vec<_>, Vec<_>) = doc_ids
         .iter()
         .filter_map(|&doc_id| {
+            // ph: a commit or PR message is kept, so it may close
+            let force = crate::ide::git::closing(cx.editor, doc_id) || force;
             if let Err(CloseError::BufferModified(name)) = cx.editor.close_document(doc_id, force) {
                 Some((doc_id, name))
             } else {
@@ -454,6 +456,7 @@ fn write_impl(
     } else {
         cx.editor.save(doc_id, path, force)?;
     }
+    crate::ide::git::saved(cx, doc_id); // ph: a commit or PR buffer is sent
 
     Ok(())
 }
@@ -556,6 +559,13 @@ fn force_write(cx: &mut compositor::Context, args: Args, event: PromptEvent) -> 
     )
 }
 
+// ph:
+fn is_message(editor: &Editor) -> bool {
+    doc!(editor)
+        .path()
+        .is_some_and(crate::ide::git::is_message)
+}
+
 fn write_buffer_close(
     cx: &mut compositor::Context,
     args: Args,
@@ -565,6 +575,7 @@ fn write_buffer_close(
         return Ok(());
     }
 
+    let message = is_message(cx.editor); // ph:
     write_impl(
         cx,
         args.first(),
@@ -574,6 +585,9 @@ fn write_buffer_close(
             code_actions: !args.has_flag(WRITE_NO_CODE_ACTIONS_FLAG.name),
         },
     )?;
+    if message {
+        return Ok(()); // ph: it closes once it is sent
+    }
 
     buffer_close_by_ids_impl(cx, &[view!(cx.editor).doc], false)
 }
@@ -587,6 +601,7 @@ fn force_write_buffer_close(
         return Ok(());
     }
 
+    let message = is_message(cx.editor); // ph:
     write_impl(
         cx,
         args.first(),
@@ -596,6 +611,9 @@ fn force_write_buffer_close(
             code_actions: !args.has_flag(WRITE_NO_CODE_ACTIONS_FLAG.name),
         },
     )?;
+    if message {
+        return Ok(()); // ph: it closes once it is sent
+    }
 
     buffer_close_by_ids_impl(cx, &[view!(cx.editor).doc], false)
 }
@@ -775,6 +793,7 @@ fn write_quit(cx: &mut compositor::Context, args: Args, event: PromptEvent) -> a
         return Ok(());
     }
 
+    let message = is_message(cx.editor); // ph:
     write_impl(
         cx,
         args.first(),
@@ -784,6 +803,9 @@ fn write_quit(cx: &mut compositor::Context, args: Args, event: PromptEvent) -> a
             code_actions: !args.has_flag(WRITE_NO_CODE_ACTIONS_FLAG.name),
         },
     )?;
+    if message {
+        return Ok(()); // ph: it closes once it is sent
+    }
     cx.block_try_flush_writes()?;
     quit(cx, Args::default(), event)
 }
@@ -797,6 +819,7 @@ fn force_write_quit(
         return Ok(());
     }
 
+    let message = is_message(cx.editor); // ph:
     write_impl(
         cx,
         args.first(),
@@ -806,6 +829,9 @@ fn force_write_quit(
             code_actions: !args.has_flag(WRITE_NO_CODE_ACTIONS_FLAG.name),
         },
     )?;
+    if message {
+        return Ok(()); // ph: it closes once it is sent
+    }
     cx.block_try_flush_writes()?;
     force_quit(cx, Args::default(), event)
 }
@@ -3722,6 +3748,62 @@ pub const TYPABLE_COMMAND_LIST: &[TypableCommand] = &[
         signature: Signature {
             positionals: (0, None),
             raw_after: Some(1),
+            ..Signature::DEFAULT
+        },
+    },
+    // ph: Git in the editor
+    TypableCommand {
+        name: "git-commit",
+        aliases: &[],
+        doc: "Write a commit: saving the buffer commits.",
+        fun: crate::ide::git::commit,
+        completer: CommandCompleter::none(),
+        signature: Signature {
+            positionals: (0, Some(0)),
+            ..Signature::DEFAULT
+        },
+    },
+    TypableCommand {
+        name: "git-push",
+        aliases: &[],
+        doc: "Push the branch, setting its upstream the first time.",
+        fun: crate::ide::git::push,
+        completer: CommandCompleter::none(),
+        signature: Signature {
+            positionals: (0, Some(0)),
+            ..Signature::DEFAULT
+        },
+    },
+    TypableCommand {
+        name: "git-pull",
+        aliases: &[],
+        doc: "Pull the branch and read the open files again.",
+        fun: crate::ide::git::pull,
+        completer: CommandCompleter::none(),
+        signature: Signature {
+            positionals: (0, Some(0)),
+            ..Signature::DEFAULT
+        },
+    },
+    TypableCommand {
+        name: "git-pr",
+        aliases: &[],
+        doc: "Write a pull request: saving the buffer runs gh pr create.",
+        fun: crate::ide::git::pull_request,
+        completer: CommandCompleter::none(),
+        signature: Signature {
+            positionals: (0, Some(0)),
+            ..Signature::DEFAULT
+        },
+    },
+    TypableCommand {
+        name: "git-blame-line",
+        aliases: &[],
+        doc: "Show who last changed the line.",
+        fun: crate::ide::git::blame,
+        completer: CommandCompleter::none(),
+        signature: Signature {
+            positionals: (0, Some(0)),
             ..Signature::DEFAULT
         },
     },

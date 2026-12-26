@@ -14,6 +14,7 @@ use tokio_stream::wrappers::UnboundedReceiverStream;
 
 use super::*;
 
+mod git;
 mod problems;
 mod terminal;
 
@@ -194,8 +195,7 @@ async fn panels_keep_keys_from_the_editor() -> anyhow::Result<()> {
     let before = ph.text();
     for (key, id, _) in PANELS {
         ph.keys(key).await;
-        // The last few are for parts that aren't built yet: nothing happens.
-        ph.keys("xdiabc<ret><C-w>v:q<ret><Cmd-k><S-F2>").await;
+        ph.keys("xdiabc<ret><C-w>v:q<ret>").await;
         assert_eq!(ph.focused(), Some(id));
         assert_eq!(ph.text(), before);
         assert_eq!(ph.editor().tree.views().count(), 1);

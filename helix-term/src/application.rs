@@ -688,6 +688,10 @@ impl Application {
 
         self.editor
             .set_doc_path(doc_save_event.doc_id, &doc_save_event.path);
+        // ph: what sending a commit or PR message says is not to be written over
+        if crate::ide::git::is_message(&doc_save_event.path) {
+            return;
+        }
         // TODO: fix being overwritten by lsp
         self.editor.set_status(format!(
             "'{}' written, {lines}L {size}",
@@ -1396,6 +1400,8 @@ impl Application {
         //        want to try to run as much cleanup as we can, regardless of
         //        errors along the way
         let mut errs = Vec::new();
+
+        crate::ide::git::keep(&self.editor); // ph: an unsent commit or PR message
 
         if let Err(err) = self
             .jobs

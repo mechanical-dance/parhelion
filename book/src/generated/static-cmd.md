@@ -171,6 +171,7 @@
 | `panel_edge_up` | Move the focused panel's edge up | normal: `` <S-C-up> ``, select: `` <S-C-up> ``, insert: `` <S-C-up> `` |
 | `panel_edge_down` | Move the focused panel's edge down | normal: `` <S-C-down> ``, select: `` <S-C-down> ``, insert: `` <S-C-down> `` |
 | `theme_list` | Open the theme list | normal: `` <space>t ``, select: `` <space>t `` |
+| `log_panel` | Open, focus or close the log panel | normal: `` <S-F2> ``, select: `` <S-F2> ``, insert: `` <S-F2> `` |
 | `copy_path` | Copy the file's path to the clipboard |  |
 | `goto_line_start` | Goto line start | normal: `` gh ``, `` <home> ``, select: `` gh ``, insert: `` <home> `` |
 | `goto_line_end` | Goto line end | normal: `` gl ``, `` <end> ``, select: `` gl `` |

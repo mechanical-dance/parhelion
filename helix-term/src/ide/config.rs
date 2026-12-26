@@ -46,15 +46,20 @@ F5 = "chat_panel"
 "Cmd-w" = ":buffer-close"
 "Cmd-/" = "toggle_comments"
 "Cmd-A-l" = ":format"
+S-F2 = "log_panel"
+"Cmd-K" = ":git-push"
+"Cmd-t" = ":git-pull"
 "#;
 
 const NORMAL: &str = r#"
 "Cmd-f" = "search"
+"Cmd-k" = ":git-commit"
 space.t = "theme_list"
 "#;
 
 const INSERT: &str = r#"
 "Cmd-f" = ["normal_mode", "search"]
+"Cmd-k" = ["normal_mode", ":git-commit"]
 "#;
 
 pub fn settings() -> Value {
@@ -121,6 +126,10 @@ mod tests {
                 ("Cmd-f", "search"),
                 ("Cmd-/", "toggle_comments"),
                 ("Cmd-A-l", "format"),
+                ("S-F2", "log_panel"),
+                ("Cmd-k", "git-commit"),
+                ("Cmd-K", "git-push"),
+                ("Cmd-t", "git-pull"),
             ] {
                 assert_eq!(command(mode, key).as_deref(), Some(name), "{mode:?} {key}");
             }
@@ -145,9 +154,7 @@ mod tests {
     #[test]
     fn planned_keys_are_free() {
         for mode in [Mode::Normal, Mode::Insert] {
-            for key in
-                "S-F2 Cmd-A Cmd-d A-S-up Cmd-k Cmd-K Cmd-t Cmd-minus Cmd-= Cmd-_ Cmd-+".split(' ')
-            {
+            for key in "Cmd-A Cmd-d A-S-up Cmd-minus Cmd-= Cmd-_ Cmd-+".split(' ') {
                 assert_eq!(command(mode, key), None, "{mode:?} {key}");
             }
         }
