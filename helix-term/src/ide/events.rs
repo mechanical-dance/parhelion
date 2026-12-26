@@ -117,6 +117,9 @@ impl EditorView {
         };
         (self.frame.leaving, self.frame.typed_at) = (None, None);
         if reaches_ph(&key) {
+            if self.frame.focused_panel()?.own_key(key, cx) {
+                return DONE;
+            }
             let keeps = {
                 let map = self.keymaps.map();
                 match map[&mode].search(&[key]) {

@@ -49,6 +49,7 @@ F5 = "chat_panel"
 S-F2 = "log_panel"
 "Cmd-K" = ":git-push"
 "Cmd-t" = ":git-pull"
+"Cmd-T" = ":term-new"
 "Cmd-A" = "find_action"
 "Cmd-d" = "duplicate_line"
 "A-S-up" = "swap_line_up"
@@ -155,6 +156,7 @@ mod tests {
                 ("Cmd-k", "git-commit"),
                 ("Cmd-K", "git-push"),
                 ("Cmd-t", "git-pull"),
+                ("Cmd-T", "term-new"),
             ] {
                 assert_eq!(command(mode, key).as_deref(), Some(name), "{mode:?} {key}");
             }

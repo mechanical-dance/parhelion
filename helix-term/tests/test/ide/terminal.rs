@@ -634,3 +634,124 @@ async fn quitting_and_closing_leave_nothing_running() -> anyhow::Result<()> {
     }
     Ok(())
 }
+
+/// How often `text` is on the screen.
+fn count(ph: &mut Ph, text: &str) -> usize {
+    ph.screen()
+        .iter()
+        .map(|row| row.matches(text).count())
+        .sum()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn zellijs_keys_split_a_terminal() -> anyhow::Result<()> {
+    let mut ph = with_program(Which::Terminal, "echo pid=$$.; exec cat").await;
+    ph.keys("<F3>").await;
+    wait_for(&mut ph, "pid=").await;
+    let height = ph.side(Side::Bottom).height;
+    let title = ph.bottom_title();
+
+    // To the right, then below that one. The new one has the keys.
+    ph.keys("<Cmd-d>").await;
+    wait_until(&mut ph, "the second", |ph| count(ph, "pid=") == 2).await;
+    ph.keys("right<ret><Cmd-D>").await;
+    wait_until(&mut ph, "the third", |ph| count(ph, "pid=") == 3).await;
+    assert_eq!(ph.focused(), Some("terminal"));
+    assert_eq!(ph.bottom_title(), title, "still one tab");
+    assert_eq!(ph.side(Side::Bottom).height, height, "the same height");
+    ph.keys("below<ret>").await;
+    wait_for(&mut ph, "below").await;
+    let (x, y) = ph.find("below");
+    let (right_x, right_y) = ph.find("right");
+    assert_eq!(x, right_x);
+    assert!(y > right_y && x > 50, "{x} {y}");
+    let line = ph.screen()[y as usize].chars().nth(x as usize - 2);
+    assert_eq!(line, Some('│'));
+    assert_eq!(count(&mut ph, "├─"), 1, "{}", ph.screen().join("\n"));
+
+    // Round to the first one; a click goes to another.
+    ph.keys("<Cmd-]>left<ret>").await;
+    wait_for(&mut ph, "left").await;
+    assert_eq!(ph.find("left").0, 1);
+    ph.keys("<Cmd-[>again<ret>").await;
+    wait_for(&mut ph, "again").await;
+    assert_eq!(ph.find("again").0, x);
+    ph.click(LEFT, right_x, right_y).await;
+    ph.keys("clicked<ret>").await;
+    wait_for(&mut ph, "clicked").await;
+    let (cx, cy) = ph.find("clicked");
+    assert!(cx == right_x && cy < y, "{cx} {cy}");
+
+    // Closing gives the room back.
+    ph.keys("<Cmd-w>").await;
+    wait_until(&mut ph, "two to be left", |ph| count(ph, "pid=") == 2).await;
+    assert!(!ph.shows("├─"));
+    ph.keys("<Cmd-w><Cmd-w>").await;
+    wait_until(&mut ph, "the panel to close", |ph| !ph.shows("F3 Terminal")).await;
+    assert_eq!(ph.focused(), None);
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_split_starts_where_the_shell_has_gone() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let there = dir.path().canonicalize()?;
+    let name = there.file_name().unwrap().to_str().unwrap().to_string();
+    // The first goes there; the second says where it is.
+    let script = format!(
+        "basename \"$PWD\"; cd '{}'; echo ready; exec cat",
+        there.display()
+    );
+    let mut ph = with_program(Which::Terminal, &script).await;
+    ph.keys("<F3>").await;
+    wait_for(&mut ph, "ready").await;
+    assert!(!ph.shows(&name));
+    ph.keys("<Cmd-d>").await;
+    wait_for(&mut ph, &name).await;
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn splits_survive_small_screens_and_other_tabs() -> anyhow::Result<()> {
+    let mut ph = with_program(Which::Terminal, "echo pid=$$.; exec cat").await;
+    ph.keys("<F3>").await;
+    for _ in 0..12 {
+        ph.keys("<Cmd-d>").await;
+    }
+    assert!(ph.shows("A little more room, please"));
+    for _ in 0..12 {
+        ph.keys("<Cmd-D>").await;
+    }
+    for (w, h) in [(30, 10), (12, 6), (1, 1), (200, 60), (120, 40)] {
+        ph.size(w, h).await;
+        ph.keys("<Cmd-]>x").await;
+    }
+    // A tab of its own, whichever way it is opened, and the splits are there on return.
+    assert!(ph.shows("┤") || ph.shows("├") || ph.shows("│"));
+    ph.keys("<Cmd-T>").await;
+    wait_for(&mut ph, "pid=").await;
+    assert_eq!(count(&mut ph, "pid="), 1);
+    assert!(ph.tabs().split(' ').count() >= 2);
+    ph.keys("<Cmd-w>").await;
+    assert!(!ph.bottom_title().contains('│'), "one tab again");
+    assert!(count(&mut ph, "pid=") > 1);
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_lone_terminal_leaves_the_file_keys_alone() -> anyhow::Result<()> {
+    let one = temp_file_with_contents("alpha\n")?;
+    let two = temp_file_with_contents("gamma\n")?;
+    let app = AppBuilder::new().with_file(one.path(), None);
+    let mut ph = with_app(app, Which::Terminal, "exec cat").await;
+    ph.keys(&format!(":open {}<ret>", two.path().display()))
+        .await;
+    ph.keys("<F3><Cmd-[>").await;
+    assert_eq!(ph.focused(), None);
+    assert_eq!(ph.text().trim_end(), "alpha");
+    // Closing a terminal closes no file.
+    ph.keys("<F3><Cmd-w>").await;
+    assert_eq!(ph.editor().documents().count(), 2);
+    assert_eq!(ph.focused(), None);
+    Ok(())
+}

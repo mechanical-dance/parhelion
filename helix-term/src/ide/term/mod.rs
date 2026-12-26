@@ -1,6 +1,6 @@
 //! The three panels that are a program in a terminal: lazygit (F2), shells (F3) and the chat
-//! (F5). Git and Chat hold one program; the Terminal holds as many as are opened. A program
-//! starts when it is first drawn, runs on while hidden and ends with ph. When it exits, it goes,
+//! (F5). Git and Chat hold one program; the Terminal holds as many as are opened, in tabs that can
+//! be split. A program starts when it is first drawn, runs on while hidden and ends with ph. When it exits, it goes,
 //! and the panel closes with the last one. A command that left something to read stays until it
 //! is dismissed.
 
@@ -9,6 +9,7 @@ mod input;
 mod names;
 mod screen;
 mod session;
+mod split;
 
 use std::{
     path::{Path, PathBuf},
@@ -20,6 +21,7 @@ use helix_core::Position;
 use helix_view::{
     graphics::{CursorKind, Rect},
     input::{KeyEvent, MouseEvent, MouseEventKind},
+    keyboard::{KeyCode, KeyModifiers},
     Editor,
 };
 use portable_pty::CommandBuilder;
@@ -27,10 +29,11 @@ use portable_pty::CommandBuilder;
 use self::{
     screen::Colors,
     session::{Launch, Session},
+    split::{Layout, Places},
 };
 use super::{
     look::Look,
-    paint::{ink, mix, text, width, Paint},
+    paint::{has, ink, mix, text, width, Paint},
     panel::{Open, Panel, Reply, Request, Side},
 };
 use crate::{compositor::Context, key};
@@ -50,8 +53,7 @@ pub enum Kind {
 /// One program and what is on its screen.
 #[derive(Default)]
 struct Program {
-    /// What the title row calls it, in the Terminal.
-    name: String,
+    id: u32,
     /// What `:term` was asked to run. Without it, the panel's own program.
     command: Option<String>,
     /// Where it starts, if not in the project's folder.
@@ -65,11 +67,27 @@ struct Program {
     focused: bool,
 }
 
+/// Programs that show together.
+struct Tab {
+    /// What the title row calls it, in the Terminal.
+    name: String,
+    /// The program it is named after.
+    named: u32,
+    layout: Layout,
+    /// The one used last, which gets the keys.
+    current: u32,
+}
+
 pub struct Terminal {
     kind: Kind,
     programs: Vec<Program>,
-    /// The one showing: the one used last.
-    current: usize,
+    tabs: Vec<Tab>,
+    /// The tab showing.
+    tab: usize,
+    /// For the next program.
+    next_id: u32,
+    /// Where the panel was last drawn.
+    area: Rect,
     /// The last one is gone, and the panel has yet to hear of it.
     emptied: bool,
     /// Programs on their way out.
@@ -89,7 +107,10 @@ impl Terminal {
         Self {
             kind,
             programs: Vec::new(),
-            current: 0,
+            tabs: Vec::new(),
+            tab: 0,
+            next_id: 0,
+            area: Rect::default(),
             emptied: false,
             closing: Vec::new(),
             stand_in: cfg!(feature = "integration").then(|| vec!["/bin/cat".into()]),
@@ -107,8 +128,33 @@ impl Terminal {
         panel
     }
 
+    fn index(&self, id: u32) -> Option<usize> {
+        self.programs.iter().position(|p| p.id == id)
+    }
+
+    /// The program that gets the keys.
+    fn current(&self) -> Option<usize> {
+        self.index(self.tabs.get(self.tab)?.current)
+    }
+
     fn program(&self) -> Option<&Program> {
-        self.programs.get(self.current)
+        self.programs.get(self.current()?)
+    }
+
+    /// Where the programs of this tab are, and the lines between them.
+    fn places(&self, area: Rect) -> Places {
+        self.tabs
+            .get(self.tab)
+            .map(|tab| tab.layout.places(area, tab.current))
+            .unwrap_or_default()
+    }
+
+    /// The part of the panel that belongs to the current program.
+    fn place(&self, area: Rect) -> Rect {
+        let current = self.tabs.get(self.tab).map(|tab| tab.current);
+        let places = self.places(area).terminals;
+        let place = places.iter().find(|(id, _)| Some(*id) == current);
+        place.map_or(area, |(_, place)| *place)
     }
 
     fn session(&self) -> Option<&Session> {
@@ -119,47 +165,125 @@ impl Terminal {
         self.program().is_some_and(|p| p.over)
     }
 
-    /// One more, shown from now on.
-    fn add(&mut self, command: Option<String>, dir: Option<PathBuf>) {
-        let name = match self.kind {
-            Kind::Terminal => {
-                let dir = dir
-                    .clone()
-                    .unwrap_or_else(|| helix_loader::find_workspace().0);
-                let name = names::of(command.as_deref(), &dir);
-                names::free(name, |name| self.programs.iter().any(|p| p.name == name))
-            }
-            _ => String::new(),
-        };
+    fn new_program(&mut self, command: Option<String>, dir: Option<PathBuf>) -> u32 {
+        let id = self.next_id;
+        self.next_id += 1;
         self.programs.push(Program {
-            name,
+            id,
             command,
             dir,
             ..Program::default()
         });
-        self.select(self.programs.len() - 1);
         self.emptied = false;
+        id
+    }
+
+    /// What to call a tab after one of its programs.
+    fn name(&self, program: &Program) -> String {
+        if self.kind != Kind::Terminal {
+            return String::new();
+        }
+        let dir = program.dir.clone();
+        let dir = dir.unwrap_or_else(|| helix_loader::find_workspace().0);
+        let name = names::of(program.command.as_deref(), &dir);
+        names::free(name, |name| self.tabs.iter().any(|t| t.name == name))
+    }
+
+    /// One more, in a tab of its own, shown from now on.
+    fn add(&mut self, command: Option<String>, dir: Option<PathBuf>) {
+        let id = self.new_program(command, dir);
+        let name = self.programs.last().map(|p| self.name(p));
+        self.tabs.push(Tab {
+            name: name.unwrap_or_default(),
+            named: id,
+            layout: Layout::One(id),
+            current: id,
+        });
+        self.select(self.tabs.len() - 1);
+    }
+
+    /// Open a shell beside the current program or below it, in the folder that one is in. False
+    /// when there is no room.
+    fn split(&mut self, down: bool) -> bool {
+        let Some(program) = self.program() else {
+            return true;
+        };
+        if !split::has_room(self.place(self.area), down) {
+            return false;
+        }
+        let dir = program.session.as_ref().and_then(Session::dir);
+        let dir = dir.or_else(|| program.dir.clone());
+        let id = self.new_program(None, dir);
+        let tab = &mut self.tabs[self.tab];
+        tab.layout.split(tab.current, down, id);
+        self.go_to(id);
+        true
     }
 
     fn select(&mut self, at: usize) {
-        if at < self.programs.len() && at != self.current {
-            self.current = at;
+        if at < self.tabs.len() && at != self.tab {
+            self.tab = at;
             self.held = false;
         }
     }
 
-    /// End one and forget it. If it was showing, the one after it shows.
+    /// Give the keys to another program of this tab.
+    fn go_to(&mut self, id: u32) {
+        if let Some(tab) = self.tabs.get_mut(self.tab) {
+            if tab.current != id {
+                tab.current = id;
+                self.held = false;
+            }
+        }
+    }
+
+    /// Go to the next or the previous program of this tab. False when it has only one.
+    fn step(&mut self, forward: bool) -> bool {
+        let Some(tab) = self.tabs.get(self.tab) else {
+            return false;
+        };
+        let ids = tab.layout.ids();
+        let n = ids.len();
+        if n < 2 {
+            return false;
+        }
+        let at = ids.iter().position(|&id| id == tab.current).unwrap_or(0);
+        self.go_to(ids[(at + if forward { 1 } else { n - 1 }) % n]);
+        true
+    }
+
+    /// End one and forget it. What it was split from gets its room; if it was alone in its tab,
+    /// the tab after it shows.
     fn remove(&mut self, at: usize) {
+        if Some(at) == self.current() {
+            self.held = false;
+        }
         let program = self.programs.remove(at);
+        let id = program.id;
         // Ending it can take a moment, which the editor must not wait for.
         self.closing.retain(|thread| !thread.is_finished());
         self.closing
             .push(std::thread::spawn(move || drop(program.session)));
-        if at == self.current {
-            self.held = false;
-        }
-        if at < self.current || self.current == self.programs.len() {
-            self.current = self.current.saturating_sub(1);
+        let holds = |tab: &Tab| tab.layout.ids().contains(&id);
+        if let Some(at) = self.tabs.iter().position(holds) {
+            let tab = &mut self.tabs[at];
+            if let Some(heir) = tab.layout.remove(id) {
+                if tab.current == id {
+                    tab.current = heir;
+                }
+                if tab.named == id {
+                    tab.named = heir;
+                    tab.name.clear();
+                    let heir = self.programs.iter().find(|p| p.id == heir);
+                    let name = heir.map(|p| self.name(p));
+                    self.tabs[at].name = name.unwrap_or_default();
+                }
+            } else {
+                self.tabs.remove(at);
+                if at < self.tab || self.tab == self.tabs.len() {
+                    self.tab = self.tab.saturating_sub(1);
+                }
+            }
         }
         self.emptied = self.programs.is_empty();
         if self.emptied {
@@ -167,8 +291,8 @@ impl Terminal {
         }
     }
 
-    fn start(&mut self, size: (u16, u16), look: &Look, cx: &Context) {
-        let program = &self.programs[self.current];
+    fn start(&mut self, at: usize, size: (u16, u16), look: &Look, cx: &Context) {
+        let program = &self.programs[at];
         let command = program.command.clone();
         let mut cwd = program
             .dir
@@ -211,12 +335,12 @@ impl Terminal {
             }
         };
         let session = Session::start(launch, cwd, size, colors(look), redraw);
-        self.programs[self.current].session = Some(session);
+        self.programs[at].session = Some(session);
     }
 
     /// Keep lazygit in the theme's colours. It reads its config again when it gets focus.
     fn retheme(&mut self, look: &Look) {
-        let session = self.programs.get(self.current);
+        let session = self.current().map(|at| &self.programs[at]);
         let session = session.and_then(|p| p.session.as_ref());
         let (Some((given, file)), Some(session)) = (&mut self.theme, session) else {
             return;
@@ -242,8 +366,9 @@ impl Terminal {
 
     /// Tell the programs that ask which of them has focus.
     fn tell_focus(&mut self, focused: bool) {
+        let current = self.current();
         for (i, program) in self.programs.iter_mut().enumerate() {
-            let now = focused && i == self.current;
+            let now = focused && Some(i) == current;
             let Some(session) = &program.session else {
                 continue;
             };
@@ -282,6 +407,13 @@ impl Terminal {
         }
     }
 
+    /// End the program that gets the keys.
+    fn close(&mut self) {
+        if let Some(at) = self.current() {
+            self.remove(at);
+        }
+    }
+
     /// Keys on what an ended command left.
     fn read_key(&mut self, key: KeyEvent) -> Reply {
         let page = self
@@ -289,7 +421,7 @@ impl Terminal {
             .map_or(1, |s| s.with_screen(|s| s.size().0.max(2) as i32 - 1));
         match key {
             key!(Esc) => return Reply::Editor,
-            key!(Enter) => self.remove(self.current),
+            key!(Enter) => self.close(),
             key!(Up) | key!('k') => self.scroll(1),
             key!(Down) | key!('j') => self.scroll(-1),
             key!(PageUp) => self.scroll(page),
@@ -297,6 +429,90 @@ impl Terminal {
             _ => return Reply::Pass,
         }
         Reply::Done
+    }
+
+    /// `inner` is where its screen is.
+    fn mouse_on_current(&mut self, event: &MouseEvent, inner: Rect) -> Reply {
+        if self.over() {
+            match event.kind {
+                MouseEventKind::ScrollUp => self.scroll(WHEEL),
+                MouseEventKind::ScrollDown => self.scroll(-WHEEL),
+                MouseEventKind::Moved => return Reply::Pass,
+                _ => {}
+            }
+            return Reply::Done;
+        }
+        let Some(mode) = self.mode() else {
+            return Reply::Done;
+        };
+        // A drag that leaves the panel goes on at its edge.
+        let column = event.column.clamp(inner.x, inner.right() - 1) - inner.x;
+        let row = event.row.clamp(inner.y, inner.bottom() - 1) - inner.y;
+        match event.kind {
+            MouseEventKind::Down(_) => self.held = true,
+            // A press on the title row never reached the program.
+            MouseEventKind::Drag(_) | MouseEventKind::Up(_) if !self.held => return Reply::Done,
+            MouseEventKind::Up(_) => self.held = false,
+            _ => {}
+        }
+        let Some(session) = self.session() else {
+            return Reply::Done;
+        };
+        if let Some(bytes) = input::mouse(event, column, row, mode) {
+            session.send(bytes);
+            return Reply::Done;
+        }
+        let up = match event.kind {
+            MouseEventKind::ScrollUp => true,
+            MouseEventKind::ScrollDown => false,
+            MouseEventKind::Moved => return Reply::Pass,
+            _ => return Reply::Done,
+        };
+        if mode.intersects(TermMode::MOUSE_MODE) {
+            return Reply::Done;
+        }
+        // A pager has no history of ours to show; it gets arrows, as terminals send them.
+        if mode.contains(TermMode::ALT_SCREEN | TermMode::ALTERNATE_SCROLL) {
+            let arrow = match (mode.contains(TermMode::APP_CURSOR), up) {
+                (true, true) => "\x1bOA",
+                (true, false) => "\x1bOB",
+                (false, true) => "\x1b[A",
+                (false, false) => "\x1b[B",
+            };
+            session.send(arrow.repeat(WHEEL as usize));
+        } else {
+            session.with_screen(|s| s.scroll(if up { WHEEL } else { -WHEEL }));
+        }
+        Reply::Done
+    }
+}
+
+impl Program {
+    /// Its screen, or why there is none.
+    fn draw(&self, inner: Rect, p: &mut Paint) {
+        if let Some(why) = &self.failed {
+            let quiet = text(p.look.faint, false);
+            p.put(inner.x, inner.y, inner.right(), why, quiet);
+            let again = "enter try again";
+            p.put(inner.x, inner.y + 1, inner.right(), again, quiet);
+        }
+        let Some(session) = &self.session else {
+            return;
+        };
+        session.set_colors(colors(&p.look));
+        session.showing();
+        let look = p.look;
+        let scrolled = session.with_screen(|screen| {
+            screen.flush_overdue();
+            screen.draw(inner, p, look.text);
+            screen.scrolled()
+        });
+        if scrolled > 0 {
+            let label = format!(" ↑{scrolled} ");
+            let style = text(look.dim, false).bg(ink(mix(look.base, look.bar, 0.7)));
+            let x = inner.right().saturating_sub(width(&label));
+            p.put(x.max(inner.x), inner.y, inner.right(), &label, style);
+        }
     }
 }
 
@@ -401,8 +617,8 @@ impl Panel for Terminal {
     }
 
     fn tabs(&self) -> Option<(Vec<&str>, usize)> {
-        let names = self.programs.iter().map(|p| p.name.as_str());
-        (self.programs.len() > 1).then(|| (names.collect(), self.current))
+        let names = self.tabs.iter().map(|tab| tab.name.as_str());
+        (self.tabs.len() > 1).then(|| (names.collect(), self.tab))
     }
 
     fn select_tab(&mut self, at: usize) {
@@ -417,60 +633,76 @@ impl Panel for Terminal {
     }
 
     fn command(&mut self, name: &str, editor: &mut Editor) {
-        let n = self.programs.len();
+        let n = self.tabs.len();
         match name {
             "close" if n == 0 => editor.set_status("No terminal is open"),
             // Going to the next one has just opened the panel, which starts the first.
             _ if n == 0 => {}
-            "next" => self.select((self.current + 1) % n),
-            "previous" => self.select((self.current + n - 1) % n),
-            "close" => self.remove(self.current),
+            "next" => self.select((self.tab + 1) % n),
+            "previous" => self.select((self.tab + n - 1) % n),
+            "close" => self.close(),
             _ => {}
         }
     }
 
     fn draw(&mut self, area: Rect, focused: bool, p: &mut Paint, cx: &mut Context) {
-        let inner = inset(area);
-        if inner.area() == 0 {
+        self.area = area;
+        if inset(area).area() == 0 {
             return;
         }
-        let size = (inner.height, inner.width);
         if self.programs.is_empty() {
             self.add(None, None);
         }
-        if self
-            .program()
-            .is_some_and(|p| p.session.is_none() && p.failed.is_none())
-        {
-            self.start(size, &p.look, cx);
-        }
-        if let Some(why) = self.program().and_then(|p| p.failed.as_ref()) {
-            let quiet = text(p.look.faint, false);
-            p.put(inner.x, inner.y, inner.right(), why, quiet);
-            let again = "enter try again";
-            p.put(inner.x, inner.y + 1, inner.right(), again, quiet);
+        let places: Vec<_> = self
+            .places(area)
+            .terminals
+            .into_iter()
+            .filter_map(|(id, place)| Some((self.index(id)?, inset(place))))
+            .collect();
+        for &(at, inner) in &places {
+            let program = &self.programs[at];
+            if program.session.is_none() && program.failed.is_none() {
+                self.start(at, (inner.height, inner.width), &p.look, cx);
+            }
+            if let Some(session) = &self.programs[at].session {
+                session.resize(inner.height, inner.width);
+            }
         }
         self.retheme(&p.look);
-        if let Some(session) = self.session() {
-            session.resize(size.0, size.1);
-        }
         self.tell_focus(focused);
-        let Some(session) = self.session() else {
-            return;
-        };
-        session.set_colors(colors(&p.look));
-        session.showing();
-        let look = p.look;
-        let scrolled = session.with_screen(|screen| {
-            screen.flush_overdue();
-            screen.draw(inner, p, look.text);
-            screen.scrolled()
-        });
-        if scrolled > 0 {
-            let label = format!(" ↑{scrolled} ");
-            let style = text(look.dim, false).bg(ink(mix(look.base, look.bar, 0.7)));
-            let x = inner.right().saturating_sub(width(&label));
-            p.put(x, inner.y, inner.right(), &label, style);
+        for (at, inner) in places {
+            self.programs[at].draw(inner, p);
+        }
+    }
+
+    fn part(&self, area: Rect) -> Rect {
+        self.place(area)
+    }
+
+    fn lines(&self, area: Rect) -> Vec<(u16, u16, &'static str)> {
+        split::cells(&self.places(area).lines)
+    }
+
+    /// Zellij's keys, for the terminals in here.
+    fn own_key(&mut self, key: KeyEvent, cx: &mut Context) -> bool {
+        if self.kind != Kind::Terminal || key.modifiers != KeyModifiers::SUPER {
+            return false;
+        }
+        match key.code {
+            KeyCode::Char(split @ ('d' | 'D')) => {
+                if !self.split(split == 'D') {
+                    cx.editor.set_status("A little more room, please");
+                }
+                true
+            }
+            KeyCode::Char('w') => {
+                self.close();
+                true
+            }
+            // With nothing to go to in here, they go to another file as ever.
+            KeyCode::Char(']') => self.step(true),
+            KeyCode::Char('[') => self.step(false),
+            _ => false,
         }
     }
 
@@ -482,8 +714,8 @@ impl Panel for Terminal {
             return match key {
                 key!(Esc) => Reply::Editor,
                 key!(Enter) => {
-                    if let Some(program) = self.programs.get_mut(self.current) {
-                        program.failed = None;
+                    if let Some(at) = self.current() {
+                        self.programs[at].failed = None;
                     }
                     Reply::Done
                 }
@@ -503,65 +735,34 @@ impl Panel for Terminal {
     }
 
     fn mouse_event(&mut self, event: &MouseEvent, area: Rect, _: &mut Context) -> Reply {
-        let inner = inset(area);
-        if inner.area() == 0 {
+        if inset(area).area() == 0 {
             return Reply::Done;
         }
-        if self.over() {
-            match event.kind {
-                MouseEventKind::ScrollUp => self.scroll(WHEEL),
-                MouseEventKind::ScrollDown => self.scroll(-WHEEL),
-                MouseEventKind::Moved => return Reply::Pass,
-                _ => {}
+        let was = self.tabs.get(self.tab).map(|tab| tab.current);
+        // A press goes to the program it is on, and so do the keys from then on. The wheel turns
+        // what is under it, and nothing else changes.
+        if !matches!(event.kind, MouseEventKind::Drag(_) | MouseEventKind::Up(_)) {
+            let places = self.places(area).terminals;
+            let under = places
+                .iter()
+                .find(|(_, r)| has(*r, event.column, event.row));
+            match under {
+                Some((id, _)) if Some(*id) == was => {}
+                Some((id, _)) if !matches!(event.kind, MouseEventKind::Moved) => self.go_to(*id),
+                Some(_) => return Reply::Pass,
+                // On a line between them.
+                None => return Reply::Done,
             }
-            return Reply::Done;
         }
-        let Some(mode) = self.mode() else {
-            return Reply::Done;
-        };
-        // A drag that leaves the panel goes on at its edge.
-        let column = event.column.clamp(inner.x, inner.right() - 1) - inner.x;
-        let row = event.row.clamp(inner.y, inner.bottom() - 1) - inner.y;
-        match event.kind {
-            MouseEventKind::Down(_) => self.held = true,
-            // A press on the title row never reached the program.
-            MouseEventKind::Drag(_) | MouseEventKind::Up(_) if !self.held => return Reply::Done,
-            MouseEventKind::Up(_) => self.held = false,
-            _ => {}
+        let reply = self.mouse_on_current(event, inset(self.place(area)));
+        if let (false, Some(was)) = (matches!(event.kind, MouseEventKind::Down(_)), was) {
+            self.go_to(was);
         }
-        let Some(session) = self.session() else {
-            return Reply::Done;
-        };
-        if let Some(bytes) = input::mouse(event, column, row, mode) {
-            session.send(bytes);
-            return Reply::Done;
-        }
-        let up = match event.kind {
-            MouseEventKind::ScrollUp => true,
-            MouseEventKind::ScrollDown => false,
-            MouseEventKind::Moved => return Reply::Pass,
-            _ => return Reply::Done,
-        };
-        if mode.intersects(TermMode::MOUSE_MODE) {
-            return Reply::Done;
-        }
-        // A pager has no history of ours to show; it gets arrows, as terminals send them.
-        if mode.contains(TermMode::ALT_SCREEN | TermMode::ALTERNATE_SCROLL) {
-            let arrow = match (mode.contains(TermMode::APP_CURSOR), up) {
-                (true, true) => "\x1bOA",
-                (true, false) => "\x1bOB",
-                (false, true) => "\x1b[A",
-                (false, false) => "\x1b[B",
-            };
-            session.send(arrow.repeat(WHEEL as usize));
-        } else {
-            session.with_screen(|s| s.scroll(if up { WHEEL } else { -WHEEL }));
-        }
-        Reply::Done
+        reply
     }
 
     fn cursor(&self, area: Rect) -> (Option<Position>, CursorKind) {
-        let inner = inset(area);
+        let inner = inset(self.place(area));
         let cursor = self
             .session()
             .and_then(|s| s.with_screen(|screen| screen.cursor()));
@@ -585,7 +786,10 @@ impl Panel for Terminal {
         match self.kind {
             Kind::Git => "every key goes to lazygit  ⌘⇧[ ] move on",
             Kind::Terminal if self.over() => "enter close  ↑↓ scroll  ⌘⇧[ ] move on",
-            Kind::Terminal => "every key goes to the shell  ⌘⇧[ ] move on",
+            Kind::Terminal if self.lines(self.area).is_empty() => {
+                "every key goes to the shell  ⌘D split  ⌘⇧[ ] move on"
+            }
+            Kind::Terminal => "every key goes to the shell  ⌘[ ] next split  ⌘W close it",
             Kind::Chat => "enter send  shift+enter new line  ⌘⇧[ ] move on",
         }
     }

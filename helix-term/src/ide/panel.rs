@@ -104,8 +104,15 @@ pub trait Panel {
     /// Draw the inside. The frame has already drawn the title row and the background.
     fn draw(&mut self, area: Rect, focused: bool, paint: &mut Paint, cx: &mut Context);
 
-    /// A key while focused. F-keys, Cmd keys and Ctrl+Shift+arrows never get here.
+    /// A key while focused. F-keys, Cmd keys and Ctrl+Shift+arrows never get here; see
+    /// [`Self::own_key`].
     fn key_event(&mut self, key: KeyEvent, cx: &mut Context) -> Reply;
+
+    /// First refusal on one of ph's own keys while focused, for a panel where it means something
+    /// else. True if it was taken.
+    fn own_key(&mut self, _key: KeyEvent, _cx: &mut Context) -> bool {
+        false
+    }
 
     /// A click, drag, scroll or move that began inside. A click has already focused the panel.
     fn mouse_event(&mut self, _event: &MouseEvent, _area: Rect, _cx: &mut Context) -> Reply {
@@ -130,6 +137,16 @@ pub trait Panel {
     /// Do one of its own menu items.
     fn act(&mut self, _name: &'static str, _cx: &mut Context) -> Reply {
         Reply::Done
+    }
+
+    /// The part of its inside that has the focus, for the halo to go around.
+    fn part(&self, area: Rect) -> Rect {
+        area
+    }
+
+    /// The lines between its parts, cell by cell.
+    fn lines(&self, _area: Rect) -> Vec<(u16, u16, &'static str)> {
+        Vec::new()
     }
 
     /// What it holds, when it holds several, by name, and the one showing. The names stand in

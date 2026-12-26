@@ -136,13 +136,14 @@ local CMD_KEYS = {
   ["cmd t"] = ESC .. "116;9u", -- pull
   ["cmd shift a"] = ESC .. "65;10u", -- Find Action
   ["cmd /"] = ESC .. "47;9u", -- comment line
-  ["cmd d"] = ESC .. "100;9u", -- duplicate line
+  ["cmd shift t"] = ESC .. "84;10u", -- new terminal
+  ["cmd d"] = ESC .. "100;9u", -- duplicate line; in the terminal, split to the right
   ["cmd alt l"] = ESC .. "108;11u", -- reformat
   -- Taken from Zellij's tab switch while Parhelion has focus; Cmd+1-9 still switch tabs.
   ["cmd shift ]"] = ESC .. "125;10u", -- focus the next panel
   ["cmd shift ["] = ESC .. "123;10u", -- focus the previous panel
   ["cmd s"] = ESC .. "115;9u", -- save
-  ["cmd w"] = ESC .. "119;9u", -- close file
+  ["cmd w"] = ESC .. "119;9u", -- close file; in the terminal, close it
   ["cmd f"] = ESC .. "102;9u", -- find in file
   -- These take the terminal's font zoom while Parhelion has focus.
   ["cmd -"] = ESC .. "45;9u", -- fold the block at the cursor
@@ -152,7 +153,11 @@ local CMD_KEYS = {
   ["alt shift up"] = ESC .. "1;4A", -- move line up
   ["alt shift down"] = ESC .. "1;4B", -- move line down
 }
--- Only while the flag file exists: the previous and the next file.
+-- Only while ph's terminal has focus. Elsewhere it is Zellij's split.
+local TERMINAL_KEYS = {
+  ["cmd shift d"] = ESC .. "68;10u", -- split downwards
+}
+-- Only while the flag file exists: the previous and the next file, or terminal.
 local PANEL_KEYS = {
   ["cmd ["] = ESC .. "91;9u",
   ["cmd ]"] = ESC .. "93;9u",
@@ -171,8 +176,9 @@ local function comboOf(event)
   return table.concat(parts, " ")
 end
 
-local function panelFocused(session, pane)
-  local flag = HOME .. "/.cache/helix-ide/panel-focus/" .. session .. "." .. pane
+-- Whether ph has put up a flag: "panel-focus" or "terminal-focus".
+local function flagged(name, session, pane)
+  local flag = HOME .. "/.cache/helix-ide/" .. name .. "/" .. session .. "." .. pane
   return hs.fs.attributes(flag) ~= nil
 end
 
@@ -199,15 +205,15 @@ cmdkeys.tap = hs.eventtap.new({ types.keyDown, types.keyUp }, function(event)
   local combo = comboOf(event)
   if not combo then return false end
   local seq = CMD_KEYS[combo]
-  local panelOnly = false
+  local flag = nil
   if not seq then
-    seq = PANEL_KEYS[combo]
-    panelOnly = seq ~= nil
+    flag = PANEL_KEYS[combo] and "panel-focus" or "terminal-focus"
+    seq = PANEL_KEYS[combo] or TERMINAL_KEYS[combo]
   end
   if not seq then return false end
   local session, pane = focusedParhelion()
   if not session then return false end
-  if panelOnly and not panelFocused(session, pane) then return false end
+  if flag and not flagged(flag, session, pane) then return false end
   if fkeys.debug then hs.printf("%s -> %s %s", combo, session, pane) end
   writeToPane(session, pane, seq)
   routed[code] = true
