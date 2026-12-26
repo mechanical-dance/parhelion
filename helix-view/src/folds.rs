@@ -4,11 +4,21 @@ use std::ops::Range;
 
 use helix_core::{
     folds::{self, Folds},
-    Range as Selected, RopeSlice,
+    Range as Selected, RopeSlice, Selection,
 };
 use helix_stdx::rope::RopeSliceExt;
 
-use crate::{Document, ViewId};
+use crate::{Document, DocumentId, ViewId};
+
+/// What a view had folded before a look at other places, such as the matches of a search that is
+/// still being typed.
+pub struct Folded {
+    place: (DocumentId, ViewId),
+    /// The text these are for.
+    version: i32,
+    folds: Folds,
+    selection: Selection,
+}
 
 impl Document {
     pub fn folds(&self, view: ViewId) -> Option<&Folds> {
@@ -46,6 +56,28 @@ impl Document {
     pub fn unfold(&mut self, view: ViewId, which: impl FnMut(&Range<usize>) -> bool) -> bool {
         let all = self.folds.get_mut(&view);
         all.is_some_and(|folds| folds.open(which))
+    }
+
+    /// `None` when nothing is folded.
+    pub fn folded(&self, view: ViewId) -> Option<Folded> {
+        let folds = self.folds.get(&view).filter(|folds| !folds.is_empty())?;
+        Some(Folded {
+            place: (self.id(), view),
+            version: self.version(),
+            folds: folds.clone(),
+            selection: self.selection(view).clone(),
+        })
+    }
+
+    /// Go back after a look at other places, and fold again what it has opened. Not when the text
+    /// has changed since.
+    pub fn refold(&mut self, folded: &Option<Folded>) {
+        let Some(folded) = folded else { return };
+        let (doc, view) = folded.place;
+        if doc == self.id() && folded.version == self.version() && self.folds.contains_key(&view) {
+            self.folds.insert(view, folded.folds.clone());
+            self.set_selection(view, folded.selection.clone());
+        }
     }
 
     /// Open what the cursors have landed in.

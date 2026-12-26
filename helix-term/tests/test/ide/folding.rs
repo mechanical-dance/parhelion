@@ -217,6 +217,43 @@ async fn landing_inside_opens_it() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_look_on_the_way_opens_nothing() {
+    // The search goes to `co` before the last letter is typed.
+    let mut ph = open("#[t|]#op\na {\n  co\n}\nb {\n  cow\n}\nend\n").await;
+    let folded = ["top", "a { ⋯", "b { ⋯", "end"];
+    ph.keys("zM/co").await;
+    assert_eq!(shown(&mut ph), ["top", "a {", "  co", "}", "b { ⋯", "end"]);
+    ph.keys("w").await;
+    let found = ["top", "a { ⋯", "b {", "  cow", "}", "end"];
+    assert_eq!(shown(&mut ph), found);
+    ph.keys("<esc>").await;
+    assert_eq!(shown(&mut ph), folded, "never mind");
+    assert_eq!(line(&ph), 1);
+    ph.keys("/cow<ret>").await;
+    assert_eq!(shown(&mut ph), found);
+    assert_eq!(line(&ph), 6);
+    // A line number goes to the one with its first digit.
+    let mut ph = open(&format!("#[a|]#\n  b\n  c\n{}", "a\n  b\n  c\n".repeat(9))).await;
+    ph.keys("zM").await;
+    let folded = shown(&mut ph);
+    assert_eq!(folded, ["a ⋯"; 10]);
+    ph.keys(":2").await;
+    assert_eq!(shown(&mut ph)[..4], ["a", "  b", "  c", "a ⋯"]);
+    ph.keys("<esc>").await;
+    assert_eq!((shown(&mut ph), line(&ph)), (folded.clone(), 1));
+    ph.keys(":23<ret>").await;
+    let mut found = folded;
+    found.splice(7..8, ["a", "  b", "  c"].map(str::to_owned));
+    assert_eq!((shown(&mut ph), line(&ph)), (found, 23));
+    // What is folded or expanded after that stays so, also after something that is no number.
+    ph.keys("zMgg:1<ret>").await;
+    assert_eq!(shown(&mut ph), ["a ⋯"; 10]);
+    ph.keys(":2x<ret>").await;
+    ph.keys("zR:4<ret>").await;
+    assert!(!ph.shows("⋯"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_selection_has_all_of_a_fold() {
     let mut ph = open(CODE).await;
     ph.keys("zMggvjj").await;

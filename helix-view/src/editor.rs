@@ -1311,6 +1311,8 @@ pub struct Editor {
     /// restored when the preview is aborted, or added to the jumplist when it is
     /// confirmed.
     pub last_selection: Option<Selection>,
+    /// ph: what was folded then
+    pub last_folded: Option<crate::folds::Folded>,
 
     pub status_msg: Option<(Cow<'static, str>, Severity)>,
     pub autoinfo: Option<Info>,
@@ -1451,6 +1453,7 @@ impl Editor {
             theme_loader,
             last_theme: None,
             last_selection: None,
+            last_folded: None, // ph:
             registers: Registers::new(Box::new(arc_swap::access::Map::new(
                 Arc::clone(&config),
                 |config: &Config| &config.clipboard_provider,
