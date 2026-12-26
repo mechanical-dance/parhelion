@@ -166,6 +166,7 @@ pub fn line_numbers<'doc>(
 
     let line_number = editor.config().line_number;
     let mode = editor.mode;
+    let hidden = doc.hidden(view.id); // ph:
 
     Box::new(
         move |line: usize, selected: bool, first_visual_line: bool, out: &mut String| {
@@ -181,7 +182,9 @@ pub fn line_numbers<'doc>(
                     && current_line != line;
 
                 let display_num = if relative {
+                    // ph: as many as `j` or `k` need to get there
                     current_line.abs_diff(line)
+                        - helix_core::folds::hidden_between(text, hidden, current_line, line)
                 } else {
                     line + 1
                 };

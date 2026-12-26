@@ -372,6 +372,12 @@ impl View {
     pub fn estimate_last_doc_line(&self, doc: &Document) -> usize {
         let doc_text = doc.text().slice(..);
         let line = doc_text.char_to_line(doc.view_offset(self.id).anchor.min(doc_text.len_chars()));
+        // ph: folded lines take no rows
+        let hidden = doc.hidden(self.id);
+        if !hidden.is_empty() {
+            let rows = self.inner_height().saturating_sub(1) as isize;
+            return helix_core::folds::line_in_sight(doc_text, hidden, line, rows);
+        }
         // Saturating subs to make it inclusive zero indexing.
         (line + self.inner_height())
             .min(doc_text.len_lines())
@@ -456,6 +462,7 @@ impl View {
         theme: Option<&Theme>,
     ) -> TextAnnotations<'a> {
         let mut text_annotations = TextAnnotations::default();
+        text_annotations.add_folds(doc.hidden(self.id)); // ph:
 
         if let Some(labels) = doc.jump_labels.get(&self.id) {
             let style = theme.and_then(|t| t.find_highlight("ui.virtual.jump-label"));

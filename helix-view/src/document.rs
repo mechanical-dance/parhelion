@@ -141,7 +141,8 @@ pub enum DocumentOpenError {
 pub struct Document {
     pub(crate) id: DocumentId,
     text: Rope,
-    selections: HashMap<ViewId, Selection>,
+    pub(crate) selections: HashMap<ViewId, Selection>,
+    pub(crate) folds: HashMap<ViewId, helix_core::folds::Folds>, // ph:
     view_data: HashMap<ViewId, ViewData>,
     pub active_snippet: Option<ActiveSnippet>,
 
@@ -769,6 +770,7 @@ impl Document {
             lossy_decode: false,
             text,
             selections: HashMap::default(),
+            folds: HashMap::default(), // ph:
             inlay_hints: HashMap::default(),
             inlay_hints_oudated: false,
             view_data: Default::default(),
@@ -1471,6 +1473,7 @@ impl Document {
         // TODO: use a transaction?
         self.selections
             .insert(view_id, selection.ensure_invariants(self.text().slice(..)));
+        self.unfold_at_cursors(view_id); // ph:
         helix_event::dispatch(SelectionDidChange {
             doc: self,
             view: view_id,
@@ -1513,6 +1516,7 @@ impl Document {
     /// Remove a view's selection and inlay hints from this document.
     pub fn remove_view(&mut self, view_id: ViewId) {
         self.selections.remove(&view_id);
+        self.folds.remove(&view_id); // ph:
         self.view_data.remove(&view_id);
         self.inlay_hints.remove(&view_id);
         self.jump_labels.remove(&view_id);
@@ -1543,6 +1547,7 @@ impl Document {
                     view_id,
                     selection.clone().ensure_invariants(self.text.slice(..)),
                 );
+                self.unfold_at_cursors(view_id); // ph:
                 helix_event::dispatch(SelectionDidChange {
                     doc: self,
                     view: view_id,
@@ -1561,6 +1566,13 @@ impl Document {
                 .map(transaction.changes())
                 // Ensure all selections across all views still adhere to invariants.
                 .ensure_invariants(self.text.slice(..));
+        }
+        // ph: what an edit hides or shows, before anyone looks at the new text
+        for folds in self.folds.values_mut() {
+            folds.edited(&old_doc, &self.text, changes);
+        }
+        for view_id in self.folds.keys().copied().collect::<Vec<_>>() {
+            self.unfold_at_cursors(view_id);
         }
 
         for view_data in self.view_data.values_mut() {
@@ -1707,6 +1719,7 @@ impl Document {
                 view_id,
                 selection.clone().ensure_invariants(self.text.slice(..)),
             );
+            self.unfold_at_cursors(view_id); // ph:
             helix_event::dispatch(SelectionDidChange {
                 doc: self,
                 view: view_id,

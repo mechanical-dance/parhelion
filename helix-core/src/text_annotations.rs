@@ -279,6 +279,9 @@ pub struct TextAnnotations<'a> {
     inline_annotations: Vec<Layer<'a, InlineAnnotation, Option<Highlight>>>,
     overlays: Vec<Layer<'a, Overlay, Option<Highlight>>>,
     line_annotations: Vec<(Cell<usize>, RawBox<dyn LineAnnotation + 'a>)>,
+    /// ph: hidden lines, from [`crate::folds::Folds::hidden`], and the next one on the way.
+    folds: &'a [Range<usize>],
+    next_fold: Cell<usize>,
 }
 
 impl Debug for TextAnnotations<'_> {
@@ -298,6 +301,33 @@ impl<'a> TextAnnotations<'a> {
         for (next_anchor, layer) in &self.line_annotations {
             next_anchor.set(unsafe { layer.get().reset_pos(char_idx) });
         }
+        // ph:
+        if !self.folds.is_empty() {
+            let next = self.folds.partition_point(|fold| fold.start < char_idx);
+            self.next_fold.set(next);
+        }
+    }
+
+    /// ph: hide these lines. They are sorted and apart from each other.
+    pub fn add_folds(&mut self, hidden: &'a [Range<usize>]) -> &mut Self {
+        self.folds = hidden;
+        self
+    }
+
+    /// ph:
+    pub fn folds(&self) -> &'a [Range<usize>] {
+        self.folds
+    }
+
+    /// ph: when hidden lines start here, where they end. What is attached to them is skipped,
+    /// except line annotations, which are told by `process_virtual_text_anchors`.
+    pub(crate) fn skip_fold_at(&self, char_idx: usize) -> Option<usize> {
+        let next = self.next_fold.get();
+        let fold = self.folds.get(next).filter(|f| f.start == char_idx)?;
+        self.next_fold.set(next + 1);
+        reset_pos(&self.inline_annotations, fold.end, |annot| annot.char_idx);
+        reset_pos(&self.overlays, fold.end, |annot| annot.char_idx);
+        Some(fold.end)
     }
 
     pub fn collect_overlay_highlights(&self, char_range: Range<usize>) -> OverlayHighlights {
