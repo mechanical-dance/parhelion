@@ -38,13 +38,13 @@ fn cursor_lines(doc: &Document, view: ViewId) -> Vec<usize> {
     lines
 }
 
-fn is_folded(doc: &Document, view: ViewId, line: usize) -> bool {
+pub(super) fn is_folded(doc: &Document, view: ViewId, line: usize) -> bool {
     let text = doc.text().slice(..);
     doc.folds(view)
         .is_some_and(|folds| line + 1 < text.len_lines() && folds.starts_after(text, line))
 }
 
-fn lines(block: Block) -> (usize, usize) {
+pub(super) fn lines(block: Block) -> (usize, usize) {
     (block.first + 1, block.last)
 }
 

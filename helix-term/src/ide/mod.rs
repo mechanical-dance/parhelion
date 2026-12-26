@@ -21,6 +21,7 @@ mod keymenu;
 mod log;
 pub mod look;
 mod markdown;
+mod marks;
 pub mod menu;
 pub mod paint;
 pub mod panel;
