@@ -12,6 +12,7 @@ mod run;
 
 use std::{
     fs,
+    io::Write,
     path::{Path, PathBuf},
     sync::Mutex,
     time::{SystemTime, UNIX_EPOCH},
@@ -25,7 +26,7 @@ use self::{
     explain::{plain, Doing},
     message::File,
     notice::Notice,
-    run::{git, line, run, Out},
+    run::{git, git_on, line, run, Out},
 };
 pub use run::Repo;
 
@@ -38,6 +39,8 @@ use crate::{
 
 const COMMIT: &str = "COMMIT_EDITMSG";
 const PR: &str = "PR_EDITMSG.md";
+/// The branch the pull request buffer is for, and below it the text it was opened with.
+const PR_START: &str = "PR_START";
 
 // ---------------------------------------------------------------- the message buffers
 
@@ -116,21 +119,30 @@ pub fn folder(editor: &Editor, fallback: Option<&Path>) -> PathBuf {
 
 /// The files that belong to this git directory.
 fn worktree(git: &Path) -> PathBuf {
-    // A linked worktree names its own.
+    // A linked worktree names its own, and so does a submodule.
     let linked = fs::read_to_string(git.join("gitdir")).ok();
     let linked = linked.and_then(|file| Path::new(file.trim()).parent().map(PathBuf::from));
+    let named = || {
+        let config = fs::read_to_string(git.join("config")).ok()?;
+        let value = config.lines().find_map(|line| {
+            let (key, value) = line.split_once('=')?;
+            (key.trim() == "worktree").then(|| value.trim().trim_matches('"').to_string())
+        })?;
+        Some(helix_stdx::path::normalize(git.join(value)))
+    };
     linked
+        .or_else(named)
         .or_else(|| git.parent().map(PathBuf::from))
         .unwrap_or_else(|| git.into())
 }
 
 // ---------------------------------------------------------------- threads
 
-/// Do `work` on a thread of its own, then `then` back in ph. With `wait`, ph doesn't end
-/// before it is done.
+/// Do `work` on a thread of its own, then `then` back in ph. With `last`, ph doesn't end before
+/// it is done: git would be cut off in the middle.
 fn background<T: Send + 'static>(
     jobs: &mut Jobs,
-    wait: bool,
+    last: bool,
     work: impl FnOnce() -> T + Send + 'static,
     then: impl FnOnce(&mut Editor, &mut Compositor, T) + Send + 'static,
 ) {
@@ -144,7 +156,11 @@ fn background<T: Send + 'static>(
             move |editor, compositor| then(editor, compositor, done),
         )))
     });
-    jobs.add(if wait { job.wait_before_exiting() } else { job });
+    if last {
+        jobs.last_futures.push(job.future);
+    } else {
+        jobs.add(job);
+    }
 }
 
 fn frame_of(compositor: &mut Compositor) -> Option<&mut Frame> {
@@ -168,7 +184,8 @@ impl Drop for Busy {
 /// Start something that changes the repository around `dir`, or say what is still going on.
 fn busy(editor: &mut Editor, dir: &Path, doing: Doing) -> Option<Busy> {
     let top = dir.ancestors().find(|a| a.join(".git").exists());
-    let top = top.unwrap_or(dir).to_path_buf();
+    let top = top.unwrap_or(dir);
+    let top = top.canonicalize().unwrap_or_else(|_| top.into());
     let mut all = BUSY.lock().ok()?;
     if let Some((_, now)) = all.iter().find(|(at, _)| *at == top) {
         let now = match now {
@@ -323,8 +340,13 @@ fn scratch(repo: &Repo, name: &str) -> Result<PathBuf, String> {
 
 /// Every changed file, one by one.
 fn changes(root: &Path) -> Result<Vec<File>, String> {
-    let out = git(root, &["status", "--porcelain=v1", "-z", "-uall"])
-        .map_err(|err| format!("Git could not be run: {err}"))?;
+    status(root, &[])
+}
+
+fn status(root: &Path, more: &[&str]) -> Result<Vec<File>, String> {
+    let mut args = vec!["status", "--porcelain=v1", "-z", "-uall"];
+    args.extend(more);
+    let out = git(root, &args).map_err(|err| format!("Git could not be run: {err}"))?;
     if !out.ok {
         return Err(out.all.trim().into());
     }
@@ -383,6 +405,39 @@ fn base(root: &Path) -> String {
 
 const NO_GH: &str = "gh is not installed, so there can be no pull request. brew install gh";
 
+/// Where a text for another branch waits until that branch is back.
+fn aside(path: &Path, branch: &str) -> PathBuf {
+    let branch = branch.replace('%', "%25").replace('/', "%2F");
+    path.with_file_name(format!("PR_DRAFT.{branch}"))
+}
+
+/// What to show for a pull request from `branch`: what was already written for it, or `new`.
+/// A text written for another branch is put aside, not lost.
+fn pr_text(
+    before: Option<String>,
+    path: &Path,
+    branch: &str,
+    new: String,
+) -> std::io::Result<String> {
+    let start = path.with_file_name(PR_START);
+    let began = fs::read_to_string(&start).unwrap_or_default();
+    let (of, untouched) = began.split_once('\n').unwrap_or_default();
+    let mut text = before.filter(|text| of.is_empty() || text != untouched);
+    if let Some(other) = text.take_if(|_| !of.is_empty() && of != branch) {
+        fs::write(aside(path, of), other)?;
+    }
+    if text.is_none() {
+        let waiting = aside(path, branch);
+        text = fs::read_to_string(&waiting).ok();
+        if let Some(text) = &text {
+            fs::write(draft(path), text)?;
+            fs::remove_file(waiting)?;
+        }
+    }
+    fs::write(start, format!("{branch}\n{new}"))?;
+    Ok(text.unwrap_or(new))
+}
+
 /// `:git-pr`: open the pull request buffer, filled from the branch's commits.
 pub fn pull_request(
     cx: &mut compositor::Context,
@@ -391,7 +446,8 @@ pub fn pull_request(
 ) -> anyhow::Result<()> {
     when_run!(event);
     let dir = folder(cx.editor, None);
-    type Read = (PathBuf, Vec<(String, String)>, String);
+    /// The buffer's path, the branch, its commits and where it goes.
+    type Read = (PathBuf, String, Vec<(String, String)>, String);
     let read = move || -> Result<Read, String> {
         let repo = Repo::around(&dir)?;
         if helix_stdx::env::which("gh").is_err() {
@@ -417,15 +473,17 @@ pub fn pull_request(
             })
             .collect()
         });
-        Ok((scratch(&repo, PR)?, commits, base))
+        Ok((scratch(&repo, PR)?, branch, commits, base))
     };
     background(cx.jobs, false, read, |editor, compositor, read| {
-        let (path, commits, base) = match read {
+        let (path, branch, commits, base) = match read {
             Ok(read) => read,
             Err(err) => return editor.set_error(err),
         };
-        let text = before(editor, &path).unwrap_or_else(|| message::pr_text(&commits, &base));
-        match show(editor, &path, text) {
+        let new = message::pr_text(&commits, &base);
+        let text = pr_text(before(editor, &path), &path, &branch, new);
+        let text = text.map_err(anyhow::Error::from);
+        match text.and_then(|text| show(editor, &path, text)) {
             Ok(()) => {
                 if let Some(frame) = frame_of(compositor) {
                     frame.set_focus(None);
@@ -479,6 +537,9 @@ impl Sent {
         }
         let _ = fs::remove_file(draft(&self.path));
         let _ = fs::remove_file(&self.path);
+        if self.path.ends_with(PR) {
+            let _ = fs::remove_file(self.path.with_file_name(PR_START));
+        }
     }
 }
 
@@ -505,21 +566,67 @@ fn has_markers(path: &Path) -> bool {
     })
 }
 
-/// Add the ticked files and commit them. Git's output when it worked.
+/// The index as it was before files were added for a commit, to put back when there is none:
+/// what was staged by hand, perhaps only parts of a file, is work too.
+struct Staged<'a> {
+    repo: &'a Repo,
+    was: Option<Vec<u8>>,
+    /// What our adding made of it.
+    then: Option<String>,
+}
+
+impl<'a> Staged<'a> {
+    fn add(repo: &'a Repo, files: &[&str]) -> Result<Self, Failed> {
+        let was = fs::read(repo.git.join("index")).ok();
+        said(Doing::Commit, git_on(&repo.root, &["add", "-A"], files))?;
+        let then = Self::entries(repo);
+        Ok(Self { repo, was, then })
+    }
+
+    fn entries(repo: &Repo) -> Option<String> {
+        let out = git(&repo.root, &["ls-files", "--stage", "-z"]);
+        out.ok().filter(|o| o.ok).map(|o| o.out)
+    }
+
+    /// Under git's own lock, and only if nobody else has changed the index since.
+    fn put_back(self) -> std::io::Result<()> {
+        let index = self.repo.git.join("index");
+        let lock = self.repo.git.join("index.lock");
+        let mut file = fs::File::options()
+            .write(true)
+            .create_new(true)
+            .open(&lock)?;
+        let same = self.then.is_some() && Self::entries(self.repo) == self.then;
+        let done = match &self.was {
+            _ if !same => Ok(()),
+            Some(was) => file.write_all(was).and_then(|()| fs::rename(&lock, &index)),
+            None => fs::remove_file(&index),
+        };
+        drop(file);
+        // Gone already when it became the index.
+        let _ = fs::remove_file(&lock);
+        done
+    }
+}
+
+/// Commit the ticked files and nothing else. Git's output when it worked. When it didn't, the
+/// index is as it was.
 fn make_commit(repo: &Repo, commit: &message::Commit) -> Result<String, Failed> {
     let stop = |why: String| (format!("Commit failed: {why}"), String::new());
-    let now = changes(&repo.root).map_err(stop)?;
-    let ticked: Vec<&File> = now
-        .iter()
-        .filter(|f| commit.files.contains(&f.path))
-        .collect();
+    // A rename is a file that is gone and one that is new.
+    let now = status(&repo.root, &["--no-renames"]).map_err(stop)?;
+    let (ticked, left): (Vec<&File>, Vec<&File>) = now.iter().partition(|f| {
+        (commit.files.contains(&f.path) || commit.gone.contains(&f.path))
+            && !(f.untracked() && commit.left.contains(&f.path))
+    });
     let merging = ["MERGE_HEAD", "CHERRY_PICK_HEAD"]
         .iter()
         .any(|f| repo.git.join(f).is_file());
-    if merging && ticked.len() < now.len() {
-        return Err(stop(
-            "during a merge every changed file has to be ticked".into(),
-        ));
+    if let Some(file) = left.iter().find(|f| merging && f.staged()) {
+        return Err(stop(format!(
+            "during a merge everything that is staged goes in. {} has to be ticked",
+            file.path
+        )));
     }
     if let Some(file) = ticked
         .iter()
@@ -530,39 +637,85 @@ fn make_commit(repo: &Repo, commit: &message::Commit) -> Result<String, Failed> 
     if ticked.is_empty() && !commit.amend && !merging {
         return Err(stop("no changed files are ticked".into()));
     }
+    if commit.amend && line(&repo.root, &["branch", "-r", "--contains", "HEAD"]).is_some() {
+        return Err(stop(
+            "the last commit is already pushed. Changing it would need a force push, which ph \
+             never does. Set Amend to no, or do it in lazygit (F2)"
+                .into(),
+        ));
+    }
 
-    let add: Vec<&str> = ticked
-        .iter()
-        .filter(|f| f.unstaged())
-        .map(|f| f.path.as_str())
-        .collect();
-    if !add.is_empty() {
-        let mut args = vec!["add", "-A", "--"];
-        args.extend(&add);
-        said(Doing::Commit, git(&repo.root, &args))?;
+    // Git takes the files as they are on disk. One that git was only told to forget is still
+    // there, and would come right back; without `--only` the index says what goes in.
+    let forgotten = ticked.iter().find(|f| {
+        let on_disk = repo.root.join(&f.path).symlink_metadata().is_ok();
+        f.state == "D " && on_disk && !ticked.iter().any(|o| o.untracked() && o.path == f.path)
+    });
+    let whole = merging || forgotten.is_some();
+    if let (Some(file), Some(other)) = (forgotten, left.iter().find(|f| f.staged())) {
+        return Err(stop(format!(
+            "{} leaves git but stays on disk, and git can do that only together with everything \
+             that is staged. Tick {} as well, or commit in lazygit (F2)",
+            file.path, other.path
+        )));
     }
 
     let file = scratch(repo, "COMMIT_MSG").map_err(stop)?;
     fs::write(&file, format!("{}\n", commit.message)).map_err(|err| stop(err.to_string()))?;
     let file = file.to_string_lossy();
-    let mut args = vec!["commit", "--cleanup=whitespace"];
+    let mut args = vec!["commit"];
     if commit.amend {
         args.push("--amend");
     }
     if commit.message.is_empty() {
-        args.push("--no-edit");
+        // A merge has a message of its own, with the conflicts in comments.
+        let clean = if merging { "strip" } else { "whitespace" };
+        args.extend(["--no-edit", "--cleanup", clean]);
     } else {
-        args.extend(["-F", &file]);
+        args.extend(["--cleanup=whitespace", "-F", &file]);
     }
-    if !merging {
+
+    let head = || line(&repo.root, &["rev-parse", "HEAD"]);
+    let was = head();
+    let add: Vec<&str> = ticked
+        .iter()
+        .filter(|f| f.unstaged())
+        .map(|f| f.path.as_str())
+        .collect();
+    let staged = match add.is_empty() {
+        true => None,
+        false => Some(Staged::add(repo, &add)?),
+    };
+    let files: Vec<&str> = ticked.iter().map(|f| f.path.as_str()).collect();
+    let out = if whole {
+        git(&repo.root, &args)
+    } else {
         // Only the ticked files, whatever else is staged.
-        args.extend(["--only", "--"]);
-        for file in &ticked {
-            args.extend(file.from.iter().map(String::as_str));
-            args.push(&file.path);
+        args.push("--only");
+        match files.is_empty() {
+            true => git(&repo.root, &args),
+            false => git_on(&repo.root, &args, &files),
+        }
+    };
+    let done = said(Doing::Commit, out).map(|out| out.all);
+    if let (Err(_), Some(staged)) = (&done, staged) {
+        if was == head() {
+            if let Err(err) = staged.put_back() {
+                log::warn!("could not put the index back: {err}");
+            }
         }
     }
-    said(Doing::Commit, git(&repo.root, &args)).map(|out| out.all)
+    done
+}
+
+/// The repository around `dir`, if it still is the one the message belongs to.
+fn repository_of(dir: &Path, git_dir: &Path) -> Result<Repo, Failed> {
+    let repo = Repo::around(dir).map_err(|why| (why, String::new()))?;
+    if repo.git.canonicalize().ok() != git_dir.canonicalize().ok() {
+        let why = format!("{} belongs to another repository now", dir.display());
+        return Err((why, String::new()));
+    }
+    Ok(repo)
 }
 
 fn send_commit(cx: &mut compositor::Context, git_dir: PathBuf, sent: Sent) {
@@ -576,7 +729,7 @@ fn send_commit(cx: &mut compositor::Context, git_dir: PathBuf, sent: Sent) {
         return;
     };
     let work = move || {
-        let repo = Repo::around(&dir).map_err(|why| (why, String::new()))?;
+        let repo = repository_of(&dir, &git_dir)?;
         make_commit(&repo, &commit)?;
         let subject = line(&repo.root, &["log", "-1", "--format=%s"]).unwrap_or_default();
         let pushed = commit.push.then(|| push_now(&repo));
@@ -632,7 +785,7 @@ fn push_now(repo: &Repo) -> Result<String, Failed> {
         remotes.sort_by_key(|&r| r != "origin");
         match remotes.first() {
             Some(&remote) if remote == "origin" || remotes.len() == 1 => {
-                git(&repo.root, &["push", "-u", remote, "HEAD"])
+                git(&repo.root, &["push", "-u", "--", remote, "HEAD"])
             }
             Some(_) => return Err(stop(
                 "there are several remotes and none is called origin. Push once in the terminal",
@@ -664,7 +817,7 @@ pub fn push(cx: &mut compositor::Context, _: Args, event: PromptEvent) -> anyhow
         let repo = Repo::around(&dir).map_err(|why| (why, String::new()))?;
         push_now(&repo)
     };
-    background(cx.jobs, false, work, move |editor, compositor, done| {
+    background(cx.jobs, true, work, move |editor, compositor, done| {
         drop(busy);
         look_again(compositor);
         match done {
@@ -682,19 +835,35 @@ fn pull_now(repo: &Repo) -> Result<String, Failed> {
             String::new(),
         ));
     }
+    let conflicts = || {
+        let out = git(&repo.root, &["diff", "--name-only", "--diff-filter=U"]);
+        out.map_or_else(|_| String::new(), |o| o.out)
+    };
+    if let Some(file) = conflicts().lines().next() {
+        let why =
+            format!("Pull failed: {file} still has conflicts from before. Resolve them first");
+        return Err((why, String::new()));
+    }
     let head = || line(&repo.root, &["rev-parse", "HEAD"]);
     let was = head();
     let out = git(&repo.root, &["pull"]);
-    let conflicts = git(&repo.root, &["diff", "--name-only", "--diff-filter=U"]);
-    let conflicts = conflicts.map_or_else(|_| String::new(), |o| o.out);
+    let conflicts = conflicts();
     if let Some(first) = conflicts.lines().next() {
         let more = conflicts.lines().count() - 1;
         let more = match more {
             0 => String::new(),
             n => format!(" and {n} more"),
         };
+        // Set up by the user, a pull can also put the own commits on top, one by one.
+        let rebasing = ["rebase-merge", "rebase-apply"]
+            .iter()
+            .any(|dir| repo.git.join(dir).is_dir());
+        let next = match rebasing {
+            true => "Resolve them and continue the rebase in lazygit (F2)",
+            false => "Resolve them and commit (Cmd+K)",
+        };
         return Err((
-            format!("Pulled, with conflicts in {first}{more}. Resolve them and commit (Cmd+K)"),
+            format!("Pulled, with conflicts in {first}{more}. {next}"),
             out.map_or_else(|_| String::new(), |o| o.all),
         ));
     }
@@ -722,7 +891,7 @@ pub fn pull(cx: &mut compositor::Context, _: Args, event: PromptEvent) -> anyhow
         let repo = Repo::around(&dir).map_err(|why| (why, String::new()))?;
         pull_now(&repo)
     };
-    background(cx.jobs, false, work, move |editor, compositor, done| {
+    background(cx.jobs, true, work, move |editor, compositor, done| {
         drop(busy);
         let unsaved = changed(editor, compositor);
         let mut note = String::new();
@@ -741,6 +910,13 @@ pub fn pull(cx: &mut compositor::Context, _: Args, event: PromptEvent) -> anyhow
 
 /// Push if the remote lacks something, then have gh create it. The last line of its answer.
 fn make_pr(repo: &Repo, gh: &str, pr: &message::Pr) -> Result<String, Failed> {
+    let began = fs::read_to_string(repo.git.join("hx").join(PR_START)).unwrap_or_default();
+    let of = began.lines().next().unwrap_or_default();
+    let branch = repo.branch().unwrap_or_default();
+    if !of.is_empty() && of != branch {
+        let why = format!("No pull request: this text is for {of}, and {branch} is checked out");
+        return Err((why, String::new()));
+    }
     let ahead = line(&repo.root, &["rev-list", "--count", "@{upstream}..HEAD"]);
     if ahead.as_deref() != Some("0") {
         push_now(repo).map_err(|(why, words)| (format!("No pull request. {why}"), words))?;
@@ -776,7 +952,7 @@ fn send_pr(cx: &mut compositor::Context, git_dir: PathBuf, sent: Sent) {
     };
     let draft = pr.draft;
     let work = move || {
-        let repo = Repo::around(&dir).map_err(|why| (why, String::new()))?;
+        let repo = repository_of(&dir, &git_dir)?;
         make_pr(&repo, "gh", &pr)
     };
     background(cx.jobs, true, work, move |editor, compositor, done| {

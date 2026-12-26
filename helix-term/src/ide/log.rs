@@ -33,6 +33,8 @@ const DETAILS: usize = 2;
 #[derive(PartialEq, Debug)]
 struct Branch {
     name: String,
+    /// Its whole name, which can't be taken for a tag or an option.
+    full: String,
     /// The one checked out.
     current: bool,
 }
@@ -70,6 +72,13 @@ fn commit(line: &str) -> Commit {
     }
 }
 
+/// A branch as people call it.
+fn short(full: &str) -> &str {
+    let name = full.strip_prefix("refs/heads/");
+    name.or_else(|| full.strip_prefix("refs/remotes/"))
+        .unwrap_or(full)
+}
+
 /// Text that can't disturb the screen.
 fn plain(s: &str) -> String {
     let s = s.replace('\t', "    ");
@@ -85,6 +94,8 @@ struct Detail {
 
 struct Loaded {
     repo: Repo,
+    /// What is listed: what was asked for, unless that branch is gone.
+    of: Option<String>,
     branches: Vec<Branch>,
     commits: Vec<Commit>,
 }
@@ -109,20 +120,20 @@ fn load(dir: &Path, of: Option<&str>) -> Result<Loaded, String> {
     .unwrap_or_default();
     let mut branches = vec![Branch {
         name: "All".into(),
+        full: "--all".into(),
         current: false,
     }];
     branches.extend(out.lines().filter_map(|line| {
         let (head, name) = (line.get(..1)?, line.get(1..)?);
         // A remote's own HEAD only says which of its branches is first.
-        let name = (!name.ends_with("/HEAD")).then(|| {
-            let short = name.strip_prefix("refs/heads/");
-            short.or_else(|| name.strip_prefix("refs/remotes/"))
-        })??;
-        Some(Branch {
-            name: name.into(),
+        let theirs = name.starts_with("refs/remotes/") && name.ends_with("/HEAD");
+        (!theirs).then(|| Branch {
+            name: short(name).into(),
+            full: name.into(),
             current: head == "*",
         })
     }));
+    let of = of.filter(|of| branches.iter().any(|b| b.full == *of));
     let format = "--format=%x1f%h%x1f%d%x1f%s%x1f%an%x1f%ar";
     let mut args = vec![
         "log",
@@ -144,6 +155,7 @@ fn load(dir: &Path, of: Option<&str>) -> Result<Loaded, String> {
     };
     Ok(Loaded {
         repo,
+        of: of.map(Into::into),
         branches,
         commits,
     })
@@ -211,7 +223,7 @@ pub struct Log {
     branches: Vec<Branch>,
     commits: Vec<Commit>,
     details: Vec<Detail>,
-    /// Which branch is listed: the one checked out, every one (`--all`) or one by name.
+    /// Which branch is listed: the one checked out, every one (`--all`) or one by its whole name.
     of: Option<String>,
     /// Counts the readings, so that only the newest answer is taken.
     reading: u64,
@@ -307,13 +319,14 @@ impl Log {
                 // Stay on the same commit and branch.
                 let was = self.hash().map(str::to_string);
                 let branch = self.branches.get(self.selected[BRANCHES]);
-                let branch = branch.map(|b| b.name.clone());
+                let branch = branch.map(|b| b.full.clone());
                 (self.repo, self.branches, self.commits) =
                     (Some(loaded.repo), loaded.branches, loaded.commits);
+                self.of = loaded.of;
                 let same = |c: &Commit| c.hash.is_some() && c.hash == was;
                 let at = self.commits.iter().position(same);
                 self.selected[COMMITS] = at.unwrap_or(0);
-                let same = |b: &Branch| Some(&b.name) == branch.as_ref();
+                let same = |b: &Branch| Some(&b.full) == branch.as_ref();
                 let at = self.branches.iter().position(same);
                 self.selected[BRANCHES] = at.unwrap_or(0);
                 self.shown = None;
@@ -385,12 +398,7 @@ impl Log {
                 let Some(branch) = self.branches.get(self.selected[BRANCHES]) else {
                     return Reply::Done;
                 };
-                let all = self.selected[BRANCHES] == 0;
-                self.of = Some(if all {
-                    "--all".into()
-                } else {
-                    branch.name.clone()
-                });
+                self.of = Some(branch.full.clone());
                 self.column = COMMITS;
                 self.commits.clear();
                 self.details.clear();
@@ -454,8 +462,7 @@ impl Log {
                 let branch = &self.branches[i];
                 let listed = match self.of.as_deref() {
                     None => branch.current,
-                    Some("--all") => i == 0,
-                    Some(name) => branch.name == name,
+                    Some(full) => branch.full == full,
                 };
                 if branch.current {
                     p.put(x, r.y, end, "●", text(look.accent, false));
@@ -545,7 +552,7 @@ impl Panel for Log {
         let of = match self.of.as_deref() {
             None => "HEAD",
             Some("--all") => "all branches",
-            Some(name) => name,
+            Some(full) => short(full),
         };
         let commits = match (self.loading, self.commits.is_empty()) {
             (true, _) => format!("Log: {of}  reading…"),

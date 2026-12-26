@@ -402,12 +402,15 @@ fn write_impl(
     // Save an undo checkpoint for any outstanding changes.
     doc.append_changes_to_history(view);
 
-    let auto_format = config.auto_format && options.auto_format;
-    let force = options.force;
+    let message = is_message(cx.editor); // ph: sent as it was written
+    let auto_format = config.auto_format && options.auto_format && !message;
     let path: Option<PathBuf> = path.map(Into::into);
+    let copy = path.is_some(); // ph:
+    let force = options.force || message && !copy; // ph: nobody else writes that file
 
     // Does the document configure any code actions to run on save?
     let run_code_actions = options.code_actions
+        && !message
         && doc!(cx.editor, &doc_id)
             .language_config()
             .and_then(|c| c.code_actions_on_save.as_deref())
@@ -456,7 +459,10 @@ fn write_impl(
     } else {
         cx.editor.save(doc_id, path, force)?;
     }
-    crate::ide::git::saved(cx, doc_id); // ph: a commit or PR buffer is sent
+    // ph: a commit or PR buffer is sent, unless it only goes to another file
+    if message && !copy {
+        crate::ide::git::saved(cx, doc_id);
+    }
 
     Ok(())
 }
@@ -573,7 +579,7 @@ fn write_buffer_close(
         return Ok(());
     }
 
-    let message = is_message(cx.editor); // ph:
+    let message = args.is_empty() && is_message(cx.editor); // ph:
     write_impl(
         cx,
         args.first(),
@@ -599,7 +605,7 @@ fn force_write_buffer_close(
         return Ok(());
     }
 
-    let message = is_message(cx.editor); // ph:
+    let message = args.is_empty() && is_message(cx.editor); // ph:
     write_impl(
         cx,
         args.first(),
@@ -791,7 +797,7 @@ fn write_quit(cx: &mut compositor::Context, args: Args, event: PromptEvent) -> a
         return Ok(());
     }
 
-    let message = is_message(cx.editor); // ph:
+    let message = args.is_empty() && is_message(cx.editor); // ph:
     write_impl(
         cx,
         args.first(),
@@ -817,7 +823,7 @@ fn force_write_quit(
         return Ok(());
     }
 
-    let message = is_message(cx.editor); // ph:
+    let message = args.is_empty() && is_message(cx.editor); // ph:
     write_impl(
         cx,
         args.first(),

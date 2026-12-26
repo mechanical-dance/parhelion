@@ -162,6 +162,77 @@ async fn a_message_is_never_lost() -> anyhow::Result<()> {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_slow_commit_holds_up_nothing_and_is_made_once() -> anyhow::Result<()> {
+    let (mut ph, here, _dir) = repository().await;
+    let hook = here.join(".git/hooks/pre-commit");
+    fs::write(&hook, "#!/bin/sh\necho x >> .git/runs\nsleep 1.5\nexit 1\n")?;
+    #[cfg(unix)]
+    fs::set_permissions(&hook, std::os::unix::fs::PermissionsExt::from_mode(0o755))?;
+    fs::write(here.join("a.txt"), "changed\n")?;
+    fs::write(here.join("b.txt"), "b\n")?;
+    commit_buffer(&mut ph, "<Cmd-k>").await;
+    ph.keys("iSlow<esc>").await;
+    // To another file: nothing is sent.
+    ph.keys(&format!(":w {}<ret>", here.join("copy").display()))
+        .await;
+    assert!(fs::read_to_string(here.join("copy"))?.starts_with("Slow"));
+    assert!(!here.join(".git/runs").exists());
+    ph.keys(":bc!<ret>").await;
+    fs::remove_file(here.join("copy"))?;
+    commit_buffer(&mut ph, "<Cmd-k>").await;
+    if !ph.text().starts_with("Slow") {
+        ph.keys("iSlow<esc>").await;
+    }
+
+    let start = Instant::now();
+    ph.keys("<Cmd-s><Cmd-s>").await;
+    assert_eq!(status(&ph), "Git is still committing");
+    // Closing another file meanwhile doesn't wait for git, nor lose its answer.
+    ph.keys(&format!(":open {}<ret>", here.join("b.txt").display()))
+        .await;
+    ph.keys("<Cmd-w>").await;
+    assert!(start.elapsed() < Duration::from_millis(1400), "it waited");
+    until(&mut ph, "the refusal", |ph| ph.shows("esc close")).await;
+    assert_eq!(fs::read_to_string(here.join(".git/runs"))?, "x\n");
+    assert_eq!(head(&here), "first");
+    commit_buffer(&mut ph, "<esc><Cmd-k>").await;
+    assert!(ph.text().starts_with("Slow"), "{}", ph.text());
+
+    // Quitting waits, so git is not cut off.
+    fs::write(&hook, "#!/bin/sh\nsleep 0.5\n")?;
+    ph.keys("<Cmd-s>").await;
+    let errors = ph.app.close().await;
+    assert!(errors.is_empty(), "{errors:?}");
+    assert_eq!(head(&here), "Slow");
+    assert!(!here.join(".git/hx/COMMIT_DRAFT").exists());
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_pull_spares_what_is_not_saved() -> anyhow::Result<()> {
+    let (mut ph, here, dir) = repository().await;
+    let top = dir.path().canonicalize()?;
+    sh(&top, &["clone", "-q", "remote.git", "other"]);
+    let other = top.join("other");
+    settings(&other);
+    fs::write(other.join("a.txt"), "theirs\n")?;
+    sh(&other, &["commit", "-q", "-am", "theirs"]);
+    sh(&other, &["push", "-q"]);
+    ph.keys("imine <esc><Cmd-t>").await;
+    until(&mut ph, "the pull", |ph| {
+        status(ph).starts_with("Pulled 1 commit")
+    })
+    .await;
+    assert!(status(&ph).contains("unsaved: "), "{}", status(&ph));
+    assert_eq!(ph.text(), "mine one\ntwo\n");
+    // Saving over what was pulled has to be asked for.
+    ph.keys("<Cmd-s>").await;
+    assert_eq!(fs::read_to_string(here.join("a.txt"))?, "theirs\n");
+    assert_eq!(ph.text(), "mine one\ntwo\n");
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn cmd_shift_k_and_cmd_t_leave_focus_alone() -> anyhow::Result<()> {
     let (mut ph, here, dir) = repository().await;
     sh(&here, &["commit", "-q", "--allow-empty", "-m", "mine"]);
@@ -252,6 +323,13 @@ async fn shift_f2_lists_the_log() -> anyhow::Result<()> {
     ph.keys("hGk<ret>").await;
     until(&mut ph, "a branch", |ph| {
         ph.shows("Log: side") && !ph.shows("add b")
+    })
+    .await;
+    // A branch that is gone gives way to the one checked out.
+    sh(&here, &["branch", "-q", "-D", "side"]);
+    ph.keys("r").await;
+    until(&mut ph, "the branch there is", |ph| {
+        ph.shows("Log: HEAD") && ph.shows("add b")
     })
     .await;
     ph.keys("hg<ret>").await;

@@ -66,9 +66,20 @@ pub fn run(program: &str, dir: &Path, args: &[&str], input: Option<&[u8]>) -> io
 }
 
 pub fn git(dir: &Path, args: &[&str]) -> io::Result<Out> {
+    git_with(dir, args, None)
+}
+
+fn git_with(dir: &Path, args: &[&str], input: Option<&[u8]>) -> io::Result<Out> {
     let mut full = vec!["-c", "core.quotePath=false", "--literal-pathspecs"];
     full.extend_from_slice(args);
-    run("git", dir, &full, None)
+    run("git", dir, &full, input)
+}
+
+/// Git with these files. There may be more of them than fit on a command line.
+pub fn git_on(dir: &Path, args: &[&str], files: &[&str]) -> io::Result<Out> {
+    let mut full = args.to_vec();
+    full.extend(["--pathspec-from-file=-", "--pathspec-file-nul"]);
+    git_with(dir, &full, Some(files.join("\0").as_bytes()))
 }
 
 /// One line of git's answer, if it gave one.

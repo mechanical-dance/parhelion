@@ -377,6 +377,13 @@ impl Application {
                     }
                     self.render().await;
                 }
+                // ph: git at work
+                Some(callback) = self.jobs.last_futures.next() => {
+                    if let Some(job) = self.jobs.handle_callback(&mut self.editor, &mut self.compositor, callback) {
+                        self.jobs.add(job);
+                    }
+                    self.render().await;
+                }
                 event = self.editor.wait_event() => {
                     let _idle_handled = self.handle_editor_event(event).await;
 
@@ -1401,7 +1408,11 @@ impl Application {
         //        errors along the way
         let mut errs = Vec::new();
 
-        crate::ide::git::keep(&self.editor); // ph: an unsent commit or PR message
+        // ph: an unsent commit or PR message, and what git is in the middle of
+        crate::ide::git::keep(&self.editor);
+        self.jobs
+            .finish_last(&mut self.editor, &mut self.compositor)
+            .await;
 
         if let Err(err) = self
             .jobs

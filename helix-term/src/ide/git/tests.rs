@@ -149,6 +149,255 @@ fn a_hook_stops_the_commit_and_says_why() {
     assert!(words.contains("a is not tidy"));
 }
 
+/// Make git run this before a commit.
+fn hook(repo: &Repo, script: &str) {
+    use std::os::unix::fs::PermissionsExt;
+    let hook = repo.git.join("hooks/pre-commit");
+    fs::create_dir_all(hook.parent().unwrap()).unwrap();
+    fs::write(&hook, format!("#!/bin/sh\n{script}\n")).unwrap();
+    fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+/// Everything there is to lose: the index, and every file with its contents.
+fn everything(root: &Path) -> String {
+    let index = sh(root, &["ls-files", "--stage"]);
+    let staged = sh(root, &["diff", "--cached"]);
+    let status = sh(root, &["status", "--porcelain", "-uall"]);
+    let diff = sh(root, &["diff"]);
+    [index, staged, status, diff].join("\n--\n")
+}
+
+#[test]
+fn a_commit_that_fails_changes_nothing() {
+    let w = world();
+    let root = &w.repo.root;
+    for name in ["b", "gone", "old"] {
+        write(root, name, &format!("{name}\n"));
+    }
+    make_commit(&w.repo, &tick(&w.repo, "more", |t| t)).unwrap();
+    // Partly staged, new, staged and new, deleted, renamed.
+    write(root, "a", "one\nstaged\n");
+    sh(root, &["add", "a"]);
+    write(root, "a", "one\nstaged\nnot staged\n");
+    write(root, "new", "n\n");
+    write(root, "added", "1\n");
+    sh(root, &["add", "added"]);
+    write(root, "added", "1\n2\n");
+    fs::remove_file(root.join("gone")).unwrap();
+    sh(root, &["mv", "old", "moved"]);
+    let before = everything(root);
+    hook(&w.repo, "exit 1");
+    make_commit(&w.repo, &tick(&w.repo, "no", |t| t)).unwrap_err();
+    assert_eq!(everything(root), before);
+    assert!(!w.repo.git.join("index.lock").exists());
+
+    // Someone else's change to the index in the meantime is left alone.
+    let staged = Staged::add(&w.repo, &["new"]).unwrap_or_else(|(why, _)| panic!("{why}"));
+    write(root, "b", "b2\n");
+    sh(root, &["add", "b"]);
+    staged.put_back().unwrap();
+    assert_eq!(sh(root, &["show", ":b"]), "b2");
+    assert!(!w.repo.git.join("index.lock").exists());
+}
+
+#[test]
+fn a_partly_staged_file_that_is_left_out_stays_so() {
+    let w = world();
+    let root = &w.repo.root;
+    write(root, "a", "one\nstaged\n");
+    sh(root, &["add", "a"]);
+    write(root, "a", "one\nstaged\nnot staged\n");
+    write(root, "b", "b\n");
+    let before = (sh(root, &["diff", "--cached"]), sh(root, &["diff"]));
+    let commit = tick(&w.repo, "b", |t| t.replace("[x] MM a", "[ ] MM a"));
+    make_commit(&w.repo, &commit).unwrap();
+    assert_eq!(committed(&w.repo), "b\n\nA\tb");
+    assert_eq!(
+        (sh(root, &["diff", "--cached"]), sh(root, &["diff"])),
+        before
+    );
+}
+
+#[test]
+fn a_file_git_was_told_to_forget_is_forgotten() {
+    let w = world();
+    let root = &w.repo.root;
+    write(root, "secret", "s\n");
+    make_commit(&w.repo, &tick(&w.repo, "oops", |t| t)).unwrap();
+    sh(root, &["rm", "-q", "--cached", "secret"]);
+    // Still on disk and new to git: leaving that out is what makes it gone.
+    write(root, "b", "b\n");
+    sh(root, &["add", "b"]);
+    let forget = |t: String| t.replace("[x] ?? secret", "[ ] ?? secret");
+    let some = tick(&w.repo, "x", |t| forget(t).replace("[x] A  b", "[ ] A  b"));
+    let before = everything(root);
+    let (why, _) = make_commit(&w.repo, &some).unwrap_err();
+    assert!(why.contains("Tick b as well"), "{why}");
+    assert_eq!(everything(root), before);
+    make_commit(&w.repo, &tick(&w.repo, "forget", forget)).unwrap();
+    assert_eq!(committed(&w.repo), "forget\n\nA\tb\nD\tsecret");
+    assert!(root.join("secret").is_file());
+    assert_eq!(sh(root, &["ls-files", "secret"]), "");
+}
+
+#[test]
+fn names_that_look_like_options_are_names() {
+    let w = world();
+    let root = &w.repo.root;
+    for name in ["-f", "--amend", ":(top)x", "*", " lead", "trail ", "x -> y"] {
+        write(root, name, "x\n");
+    }
+    write(root, "left", "l\n");
+    sh(root, &["checkout", "-q", "-b", "odd=name;x"]);
+    let commit = tick(&w.repo, "odd", |t| t.replace("[x] ?? left", "[ ] ?? left"));
+    make_commit(&w.repo, &commit).unwrap();
+    assert_eq!(sh(root, &["status", "--porcelain"]), "?? left");
+    push_now(&w.repo).unwrap();
+    assert_eq!(sh(&w.remote, &["branch", "--list"]), "odd=name;x");
+    sh(root, &["mv", "x -> y", "y -> z"]);
+    make_commit(
+        &w.repo,
+        &tick(&w.repo, "moved", |t| {
+            t.replace("[x] ?? left", "[ ] ?? left")
+        }),
+    )
+    .unwrap();
+    assert_eq!(sh(root, &["status", "--porcelain"]), "?? left");
+}
+
+#[test]
+fn more_files_than_fit_on_a_command_line() {
+    let w = world();
+    let long = "n".repeat(200);
+    for i in 0..6000 {
+        fs::write(w.repo.root.join(format!("{long}{i}")), "").unwrap();
+    }
+    make_commit(&w.repo, &tick(&w.repo, "many", |t| t)).unwrap();
+    assert_eq!(sh(&w.repo.root, &["status", "--porcelain"]), "");
+}
+
+#[test]
+fn a_pushed_commit_is_not_amended() {
+    let w = world();
+    let root = &w.repo.root;
+    push_now(&w.repo).unwrap();
+    write(root, "a", "two\n");
+    let amend = |t: String| t.replace("Amend: no", "Amend: yes");
+    let before = (everything(root), sh(root, &["rev-parse", "HEAD"]));
+    let (why, _) = make_commit(&w.repo, &tick(&w.repo, "x", amend)).unwrap_err();
+    assert!(why.contains("already pushed"), "{why}");
+    assert_eq!((everything(root), sh(root, &["rev-parse", "HEAD"])), before);
+    // One of our own on top may still change, and is pushed without force.
+    make_commit(&w.repo, &tick(&w.repo, "two", |t| t)).unwrap();
+    write(root, "a", "three\n");
+    make_commit(&w.repo, &tick(&w.repo, "three", amend)).unwrap();
+    push_now(&w.repo).unwrap();
+    assert_eq!(sh(&w.remote, &["rev-list", "--count", "main"]), "2");
+}
+
+#[test]
+fn submodules_commit_and_are_committed() {
+    let w = world();
+    let top = w.repo.root.parent().unwrap();
+    init(&top.join("here"));
+    let inner = top.join("inner");
+    fs::create_dir(&inner).unwrap();
+    init(&inner);
+    write(&inner, "i", "i\n");
+    sh(&inner, &["add", "i"]);
+    sh(&inner, &["commit", "-q", "-m", "inner"]);
+    let root = &w.repo.root;
+    let add = ["-c", "protocol.file.allow=always", "submodule", "--quiet"];
+    sh(root, &[&add[..], &["add", "../inner", "sub"]].concat());
+    make_commit(&w.repo, &tick(&w.repo, "sub", |t| t)).unwrap();
+
+    // Its message buffer lives in the outer repository's git directory.
+    let sub = Repo::around(&root.join("sub")).unwrap();
+    for (key, value) in [("user.name", "t"), ("user.email", "t@example.invalid")] {
+        sh(&sub.root, &["config", key, value]);
+    }
+    let path = scratch(&sub, COMMIT).unwrap();
+    assert_eq!(worktree(home(&path).unwrap()), root.join("sub"));
+    repository_of(&worktree(&sub.git), &sub.git).unwrap();
+    assert!(repository_of(root, &sub.git).is_err());
+    write(&sub.root, "i", "changed\n");
+    let outer = sh(root, &["rev-parse", "HEAD"]);
+    make_commit(&sub, &tick(&sub, "within", |t| t)).unwrap();
+    assert_eq!(sh(root, &["rev-parse", "HEAD"]), outer);
+    make_commit(&w.repo, &tick(&w.repo, "newer sub", |t| t)).unwrap();
+    assert_eq!(committed(&w.repo), "newer sub\n\nM\tsub");
+    assert_eq!(sh(root, &["status", "--porcelain"]), "");
+}
+
+#[test]
+fn a_merge_takes_gits_message_and_leaves_new_files_out() {
+    let w = world();
+    let root = &w.repo.root;
+    sh(root, &["checkout", "-q", "-b", "side"]);
+    write(root, "a", "side\n");
+    sh(root, &["commit", "-q", "-am", "side"]);
+    sh(root, &["checkout", "-q", "main"]);
+    write(root, "a", "main\n");
+    sh(root, &["commit", "-q", "-am", "main"]);
+    let _ = git(root, &["merge", "side"]).unwrap();
+    let (why, _) = pull_now(&w.repo).unwrap_err();
+    assert!(why.contains("a still has conflicts from before"), "{why}");
+    write(root, "a", "both\n");
+    write(root, "new", "n\n");
+    let left = |t: String| t.replace("[x] ?? new", "[ ] ?? new");
+    let none = tick(&w.repo, "", |t| left(t).replace("[x] UU a", "[ ] UU a"));
+    let (why, _) = make_commit(&w.repo, &none).unwrap_err();
+    assert!(why.contains("a has to be ticked"), "{why}");
+    make_commit(&w.repo, &tick(&w.repo, "", left)).unwrap();
+    assert_eq!(
+        sh(root, &["log", "-1", "--format=%B"]),
+        "Merge branch 'side'"
+    );
+    assert_eq!(sh(root, &["status", "--porcelain"]), "?? new");
+}
+
+#[test]
+fn a_pull_that_rebases_says_how_to_go_on() {
+    let w = world();
+    let root = &w.repo.root;
+    push_now(&w.repo).unwrap();
+    let top = root.parent().unwrap();
+    sh(top, &["clone", "-q", &w.remote.to_string_lossy(), "other"]);
+    init(&top.join("other"));
+    write(&top.join("other"), "a", "theirs\n");
+    sh(&top.join("other"), &["commit", "-q", "-am", "theirs"]);
+    sh(&top.join("other"), &["push", "-q"]);
+    write(root, "a", "mine\n");
+    sh(root, &["commit", "-q", "-am", "mine"]);
+    sh(root, &["config", "pull.rebase", "true"]);
+    let (why, _) = pull_now(&w.repo).unwrap_err();
+    assert!(
+        why.ends_with("continue the rebase in lazygit (F2)"),
+        "{why}"
+    );
+}
+
+#[test]
+fn a_pull_requests_text_belongs_to_its_branch() {
+    let w = world();
+    let path = scratch(&w.repo, PR).unwrap();
+    let open = |before: Option<&str>, branch: &str, new: &str| {
+        pr_text(before.map(Into::into), &path, branch, new.into()).unwrap()
+    };
+    assert_eq!(open(None, "one", "new 1"), "new 1");
+    // Never touched: the branch may have other commits by now.
+    assert_eq!(open(Some("new 1"), "one", "newer 1"), "newer 1");
+    assert_eq!(open(Some("mine 1"), "one", "newest 1"), "mine 1");
+    // Another branch starts afresh, and the first text waits for its own.
+    assert_eq!(open(Some("mine 1"), "a/two", "new 2"), "new 2");
+    assert_eq!(open(Some("mine 2"), "one", "new 1"), "mine 1");
+    assert_eq!(open(Some("mine 1"), "a/two", "new 2"), "mine 2");
+    // It isn't sent from the wrong one.
+    let pr = message::pr("# Title\n");
+    let (why, _) = make_pr(&w.repo, "ph-no-such-gh", &pr).unwrap_err();
+    assert!(why.ends_with("for a/two, and main is checked out"), "{why}");
+}
+
 #[test]
 fn push_and_pull_say_what_happened() {
     let w = world();

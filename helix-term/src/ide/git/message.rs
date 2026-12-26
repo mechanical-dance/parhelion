@@ -23,6 +23,21 @@ impl File {
         !self.state.ends_with(' ')
     }
 
+    /// Not known to git at all.
+    pub fn untracked(&self) -> bool {
+        self.state == "??"
+    }
+
+    /// In the index, and different there from the last commit.
+    pub fn staged(&self) -> bool {
+        !self.untracked() && !self.state.starts_with(' ')
+    }
+
+    /// Another repository inside this one. Git would only take a link to it.
+    fn repository(&self) -> bool {
+        self.untracked() && self.path.ends_with('/')
+    }
+
     pub fn conflicted(&self) -> bool {
         matches!(
             self.state.as_str(),
@@ -49,38 +64,64 @@ pub fn status(out: &str) -> Vec<File> {
     files
 }
 
-/// A name that would not fit on one line is written with escapes, in quotes.
+/// A name that would not fit on one line, or could be misread there, is written with escapes, in
+/// quotes.
 fn written(path: &str) -> String {
-    if !path.chars().any(char::is_control) && !path.starts_with('"') && !path.contains(" -> ") {
+    let plain = !path.chars().any(char::is_control)
+        && !path.starts_with('"')
+        && !path.contains(" -> ")
+        && path.trim() == path;
+    if plain {
         return path.into();
     }
     let escaped = path
         .replace('\\', "\\\\")
+        .replace('"', "\\\"")
         .replace('\n', "\\n")
         .replace('\r', "\\r")
         .replace('\t', "\\t");
     format!("\"{escaped}\"")
 }
 
-fn read(path: &str) -> String {
-    let Some(inside) = path.strip_prefix('"').and_then(|p| p.strip_suffix('"')) else {
-        return path.into();
-    };
+/// A name in quotes at the start of `text`, and what follows it.
+fn quoted(text: &str) -> Option<(String, &str)> {
+    let inside = text.strip_prefix('"')?;
     let mut chars = inside.chars();
     let mut out = String::new();
-    while let Some(c) = chars.next() {
-        if c != '\\' {
-            out.push(c);
-            continue;
-        }
-        match chars.next() {
-            Some('n') => out.push('\n'),
-            Some('r') => out.push('\r'),
-            Some('t') => out.push('\t'),
-            other => out.extend(other),
+    loop {
+        match chars.next()? {
+            '"' => return Some((out, chars.as_str())),
+            '\\' => match chars.next()? {
+                'n' => out.push('\n'),
+                'r' => out.push('\r'),
+                't' => out.push('\t'),
+                other => out.push(other),
+            },
+            c => out.push(c),
         }
     }
-    out
+}
+
+fn read(path: &str) -> String {
+    match quoted(path) {
+        Some((name, rest)) if rest.trim().is_empty() => name,
+        _ => path.into(),
+    }
+}
+
+/// The two names of `from -> to`, or the one there is.
+fn read_moved(names: &str) -> (Option<String>, String) {
+    let (from, to) = match quoted(names) {
+        Some((from, rest)) => (from, rest.strip_prefix(" -> ")),
+        None => match names.split_once(" -> ") {
+            Some((from, to)) => (from.into(), Some(to)),
+            None => (names.into(), None),
+        },
+    };
+    match to {
+        Some(to) => (Some(from), read(to)),
+        None => (None, read(names)),
+    }
 }
 
 fn split<'a>(text: &'a str, marker: &str) -> (&'a str, &'a str) {
@@ -118,10 +159,23 @@ pub struct Commit {
     pub push: bool,
     /// The ticked files: their names now.
     pub files: Vec<String>,
+    /// Where the ticked files that were renamed came from: that these are gone is part of it.
+    pub gone: Vec<String>,
+    /// New files that are not ticked. One may have the name of a ticked file: git was told to
+    /// forget it, and it is still there.
+    pub left: Vec<String>,
 }
 
-/// The name in `# [x] XY name`, and whether it is ticked.
-fn entry(line: &str) -> Option<(bool, String)> {
+/// A line of the list of files.
+struct Entry {
+    ticked: bool,
+    state: String,
+    path: String,
+    from: Option<String>,
+}
+
+/// Read `# [x] XY name`.
+fn entry(line: &str) -> Option<Entry> {
     let line = line.trim_start_matches(['#', ' ']);
     let ticked = match line.get(..4)? {
         "[x] " | "[X] " => true,
@@ -129,33 +183,51 @@ fn entry(line: &str) -> Option<(bool, String)> {
         _ => return None,
     };
     let rest = &line[4..];
-    let (state, name) = (rest.get(..2)?, rest.get(3..)?);
-    let name = match name.split_once(" -> ") {
-        Some((_, to)) if state.contains(['R', 'C']) => to,
-        _ => name,
+    let (state, names) = (rest.get(..2)?, rest.get(3..)?);
+    let (from, path) = match state.contains(['R', 'C']) {
+        true => read_moved(names),
+        false => (None, read(names)),
     };
-    Some((ticked, read(name)))
+    Some(Entry {
+        ticked,
+        state: state.into(),
+        path,
+        // A copy leaves the other file as it was.
+        from: from.filter(|_| state.contains('R')),
+    })
 }
 
 pub fn commit(text: &str) -> Commit {
     let (above, below) = split(text, SCISSORS);
-    let files = below.lines().filter_map(entry);
-    Commit {
+    let mut commit = Commit {
         message: above.trim().into(),
         amend: yes(option(below, "Amend")),
         push: yes(option(below, "Push")),
-        files: files.filter_map(|(on, path)| on.then_some(path)).collect(),
+        files: Vec::new(),
+        gone: Vec::new(),
+        left: Vec::new(),
+    };
+    for file in below.lines().filter_map(entry) {
+        if file.ticked {
+            commit.gone.extend(file.from);
+            commit.files.push(file.path);
+        } else if file.state == "??" {
+            commit.left.push(file.path);
+        }
     }
+    commit
 }
 
 /// The commit buffer for these files. What was written and chosen in `before` is kept.
 pub fn commit_text(before: Option<&str>, files: &[File]) -> String {
     let (above, below) = before.map_or(("", ""), |text| split(text, SCISSORS));
-    let off: HashSet<String> = below
-        .lines()
-        .filter_map(entry)
-        .filter_map(|(on, path)| (!on).then_some(path))
-        .collect();
+    let (on, off): (Vec<Entry>, Vec<Entry>) =
+        below.lines().filter_map(entry).partition(|e| e.ticked);
+    let names = |all: Vec<Entry>| -> HashSet<(bool, String)> {
+        let name = |e: Entry| (e.state == "??", e.path);
+        all.into_iter().map(name).collect()
+    };
+    let (on, off) = (names(on), names(off));
     let flag = |key| if yes(option(below, key)) { "yes" } else { "no" };
     let mut text = format!(
         "{}\n\n{SCISSORS}\n\
@@ -171,7 +243,9 @@ pub fn commit_text(before: Option<&str>, files: &[File]) -> String {
         flag("Push"),
     );
     for file in files {
-        let tick = if off.contains(&file.path) { ' ' } else { 'x' };
+        let name = (file.untracked(), file.path.clone());
+        let left = off.contains(&name) || file.repository() && !on.contains(&name);
+        let tick = if left { ' ' } else { 'x' };
         let from = file.from.as_deref().map(|from| written(from) + " -> ");
         text.push_str(&format!(
             "# [{tick}] {} {}{}\n",
@@ -280,6 +354,34 @@ mod tests {
         assert_eq!(read.message, "Subject\n\n# not a comment to us");
         assert_eq!(read.files, ["gone"]);
         assert!(read.push);
+    }
+
+    #[test]
+    fn odd_names_read_back() {
+        for name in [
+            "x -> y", " lead", "trail ", "\"q\"", "a\\b\n", "-f", "[x] a", "#",
+        ] {
+            for from in ["old", "b -> c", "\" -> "] {
+                let files = [file("R ", name, Some(from)), file("??", name, None)];
+                let read = commit(&commit_text(None, &files));
+                assert_eq!(read.files, [name, name], "from {from:?}");
+                assert_eq!(read.gone, [from], "to {name:?}");
+            }
+        }
+        let copy = commit(&commit_text(None, &[file("C ", "new", Some("old"))]));
+        assert_eq!((copy.files.len(), copy.gone.len()), (1, 0));
+    }
+
+    #[test]
+    fn another_repository_is_left_out_unless_ticked() {
+        let files = [file("??", "inner/", None), file("??", "new", None)];
+        let text = commit_text(None, &files);
+        assert_eq!(commit(&text).files, ["new"]);
+        let text = text.replace("[ ] ?? inner/", "[x] ?? inner/");
+        assert_eq!(
+            commit(&commit_text(Some(&text), &files)).files,
+            ["inner/", "new"]
+        );
     }
 
     #[test]
