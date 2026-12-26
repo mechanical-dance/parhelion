@@ -14,6 +14,7 @@ use std::{
     },
     path::{Path, PathBuf},
     sync::{
+        atomic::{AtomicBool, Ordering},
         mpsc::{channel, Receiver, Sender},
         Arc,
     },
@@ -35,6 +36,7 @@ const MOST_SELECTED: usize = 4000;
 pub struct Socket {
     path: PathBuf,
     requests: Receiver<Request>,
+    closed: Arc<AtomicBool>,
 }
 
 pub struct Request {
@@ -60,13 +62,27 @@ impl Socket {
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).ok()?;
         let (send, requests) = channel();
         let redraw = Arc::new(redraw);
+        let closed = Arc::new(AtomicBool::new(false));
+        let done = closed.clone();
         std::thread::spawn(move || {
-            for stream in listener.incoming().flatten() {
+            for stream in listener.incoming() {
+                if done.load(Ordering::SeqCst) {
+                    break;
+                }
+                let Ok(stream) = stream else {
+                    // Out of files, say: that passes, but not by asking again at once.
+                    std::thread::sleep(Duration::from_millis(100));
+                    continue;
+                };
                 let (send, redraw) = (send.clone(), redraw.clone());
                 std::thread::spawn(move || receive(stream, send, &*redraw));
             }
         });
-        Some(Self { path, requests })
+        Some(Self {
+            path,
+            requests,
+            closed,
+        })
     }
 
     pub fn path(&self) -> &Path {
@@ -80,6 +96,9 @@ impl Socket {
 
 impl Drop for Socket {
     fn drop(&mut self) {
+        self.closed.store(true, Ordering::SeqCst);
+        // Wakes the thread that listens, so it sees that.
+        let _ = UnixStream::connect(&self.path);
         let _ = std::fs::remove_file(&self.path);
     }
 }

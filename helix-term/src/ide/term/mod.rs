@@ -413,7 +413,12 @@ fn chat(cache: &Path, socket: Option<&Path>) -> CommandBuilder {
     let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".into());
     let mut command = CommandBuilder::new(shell);
     let tools = cache.join("helix-tools.ts");
-    let written = std::fs::create_dir_all(cache).and_then(|()| std::fs::write(&tools, OMP_TOOLS));
+    // Every ph shares this file, and a chat elsewhere may be reading it.
+    let written = if std::fs::read(&tools).is_ok_and(|now| now == OMP_TOOLS.as_bytes()) {
+        Ok(())
+    } else {
+        std::fs::create_dir_all(cache).and_then(|()| std::fs::write(&tools, OMP_TOOLS))
+    };
     match socket {
         Some(socket) if written.is_ok() => {
             command.env("HELIX_IDE_SOCKET", socket);
@@ -443,7 +448,10 @@ fn lazygit(file: &Path, theme: &str) -> CommandBuilder {
     };
     let written = file
         .parent()
-        .map_or(Ok(()), std::fs::create_dir_all)
+        .map_or(Ok(()), |dir| {
+            remove_stale(dir);
+            std::fs::create_dir_all(dir)
+        })
         .and_then(|()| std::fs::write(file, theme));
     let mut command = CommandBuilder::new("lazygit");
     if written.is_ok() {
@@ -451,6 +459,21 @@ fn lazygit(file: &Path, theme: &str) -> CommandBuilder {
         command.env("LG_CONFIG_FILE", configs.join(","));
     }
     command
+}
+
+/// Colour files left by a ph that did not leave in good order.
+fn remove_stale(dir: &Path) {
+    for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let name = entry.file_name();
+        let pid = name
+            .to_str()
+            .and_then(|n| n.strip_prefix("lazygit-")?.strip_suffix(".yml"))
+            .and_then(|pid| pid.parse::<i32>().ok());
+        // SAFETY: signal 0 sends nothing; it only asks whether the process is there.
+        if pid.is_some_and(|pid| pid > 0 && unsafe { libc::kill(pid, 0) } != 0) {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
 }
 
 /// lazygit's colours, from the theme's.
@@ -486,4 +509,31 @@ fn lazygit_theme(look: &Look) -> String {
         error = hex(look.error),
         text = hex(look.text),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_files_of_a_ph_that_is_gone_are_removed() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut gone = std::process::Command::new("/usr/bin/true").spawn().unwrap();
+        gone.wait().unwrap();
+        let stale = format!("lazygit-{}.yml", gone.id());
+        let ours = format!("lazygit-{}.yml", std::process::id());
+        let others = [
+            "lazygit-.yml",
+            "lazygit-x.yml",
+            "lazygit-0.yml",
+            "config.yml",
+        ];
+        for name in others.into_iter().chain([stale.as_str(), ours.as_str()]) {
+            std::fs::write(dir.path().join(name), "").unwrap();
+        }
+        remove_stale(dir.path());
+        assert!(!dir.path().join(stale).exists());
+        assert!(dir.path().join(ours).exists());
+        assert!(others.iter().all(|name| dir.path().join(name).exists()));
+    }
 }

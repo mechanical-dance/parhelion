@@ -79,9 +79,12 @@ impl Session {
         let thread = shared.clone();
         let redraw = Arc::new(redraw);
         std::thread::spawn(move || {
-            if let Err(err) = run(&thread, launch, cwd, outgoing, redraw.clone()) {
-                thread.end(Err(format!("{err:#}")));
-                redraw();
+            let failed = Arc::downgrade(&thread);
+            if let Err(err) = run(thread, launch, cwd, outgoing, redraw.clone()) {
+                if let Some(shared) = failed.upgrade() {
+                    shared.end(Err(format!("{err:#}")));
+                    redraw();
+                }
             }
         });
         Self {
@@ -215,7 +218,7 @@ fn pty_size(rows: u16, cols: u16) -> PtySize {
 
 /// Start the program, then write to it until the session is dropped.
 fn run(
-    shared: &Arc<Shared>,
+    shared: Arc<Shared>,
     launch: Launch,
     cwd: PathBuf,
     outgoing: Receiver<Vec<u8>>,
@@ -270,6 +273,9 @@ fn run(
         redraw();
     });
 
+    // The screen can write to the program as well. Holding on to it here would keep the channel
+    // open, and this thread, the scrollback and the pty with it, for as long as ph runs.
+    drop(shared);
     // Its own thread too: a program that reads slowly must not hold up the editor.
     while let Ok(bytes) = outgoing.recv() {
         if writer
@@ -355,6 +361,15 @@ mod tests {
         assert!(alive(pid) && alive(job));
         drop(s);
         wait_for("both to end", || !alive(pid) && !alive(job));
+    }
+
+    #[test]
+    fn an_ended_program_leaves_nothing_behind() {
+        let s = sh("echo done");
+        wait_for("the end", || s.ended().is_some());
+        let shared = Arc::downgrade(&s.shared);
+        drop(s);
+        wait_for("its screen to go", || shared.upgrade().is_none());
     }
 
     #[test]
