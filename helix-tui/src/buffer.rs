@@ -42,7 +42,8 @@ impl Cell {
 
     /// Like `set_symbol`, but the caller has already computed the display width.
     /// Used on the render hot path where the width is known.
-    pub(crate) fn set_symbol_with_width(&mut self, symbol: &str, width: u8) -> &mut Cell {
+    pub fn set_symbol_with_width(&mut self, symbol: &str, width: u8) -> &mut Cell {
+        // ph: public
         self.symbol.clear();
         if self.symbol.try_push_str(symbol).is_err() {
             debug_assert!(
@@ -766,7 +767,13 @@ impl Buffer {
             let current_width = current.width();
             to_skip = current_width.saturating_sub(1);
 
-            let affected_width = std::cmp::max(current_width, previous.width());
+            // ph: a terminal that does not keep graphemes together draws one over more cells than
+            // it was given here, so draw those again too.
+            let spread = |cell: &Cell| match cell.symbol.len() {
+                0..=4 => cell.width(),
+                _ => cell.symbol.width().max(cell.width()),
+            };
+            let affected_width = std::cmp::max(spread(current), spread(previous));
             invalidated = std::cmp::max(affected_width, invalidated).saturating_sub(1);
         }
         updates
