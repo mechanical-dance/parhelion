@@ -19,7 +19,7 @@ use tui::{
 };
 pub use typed::*;
 
-use crate::ide::commands::*; // ph:
+use crate::ide::{commands::*, fold}; // ph:
 
 use helix_core::{
     char_idx_at_visual_offset,
@@ -495,6 +495,11 @@ impl MappableCommand {
         toggle_inlay_hints, "Show or hide inlay hints",
         toggle_whitespace, "Show or hide whitespace",
         toggle_relative_numbers, "Switch relative line numbers on or off",
+        toggle_fold, "Fold or expand the block",
+        fold_block, "Fold the block",
+        expand_block, "Expand the block",
+        fold_all, "Fold every block",
+        expand_all, "Expand every block",
         goto_line_start, "Goto line start",
         goto_line_end, "Goto line end",
         goto_column, "Goto column",
@@ -1260,7 +1265,7 @@ where
     let selection = doc
         .selection(view.id)
         .clone()
-        .transform(|range| move_fn(text, range, count));
+        .transform(|range| fold::over(text, doc.hidden(view.id), range, count, &move_fn)); // ph:
     doc.set_selection(view.id, selection);
 }
 
@@ -1657,7 +1662,7 @@ where
     let text = doc.text().slice(..);
 
     let selection = doc.selection(view.id).clone().transform(|range| {
-        let word = extend_fn(text, range, count);
+        let word = fold::over(text, doc.hidden(view.id), range, count, &extend_fn); // ph:
         let pos = word.cursor(text);
         range.put_cursor(text, pos, true)
     });
@@ -7201,6 +7206,7 @@ fn jump_to_word(cx: &mut Context, behaviour: Movement) {
     let start = text.line_to_char(text.char_to_line(doc.view_offset(view.id).anchor));
     let end = text.line_to_char(view.estimate_last_doc_line(doc) + 1);
 
+    let hidden = doc.hidden(view.id); // ph:
     let primary_selection = doc.selection(view.id).primary();
     let cursor = primary_selection.cursor(text);
     let mut cursor_fwd = Range::point(cursor);
@@ -7219,7 +7225,12 @@ fn jump_to_word(cx: &mut Context, behaviour: Movement) {
     'outer: loop {
         let mut changed = false;
         while cursor_fwd.head < end {
-            cursor_fwd = movement::move_next_word_end(text, cursor_fwd, 1);
+            // ph: only words in sight, and there may be none left
+            let from = cursor_fwd;
+            cursor_fwd = fold::over(text, hidden, from, 1, movement::move_next_word_end);
+            if cursor_fwd == from {
+                break;
+            }
             // The cursor is on a word that is atleast two graphemes long and
             // madeup of word characters. The latter condition is needed because
             // move_next_word_end simply treats a sequence of characters from
@@ -7247,7 +7258,12 @@ fn jump_to_word(cx: &mut Context, behaviour: Movement) {
             break;
         }
         while cursor_rev.head > start {
-            cursor_rev = movement::move_prev_word_start(text, cursor_rev, 1);
+            // ph: only words in sight, and there may be none left
+            let from = cursor_rev;
+            cursor_rev = fold::over(text, hidden, from, 1, movement::move_prev_word_start);
+            if cursor_rev == from {
+                break;
+            }
             // The cursor is on a word that is atleast two graphemes long and
             // madeup of word characters. The latter condition is needed because
             // move_prev_word_start simply treats a sequence of characters from

@@ -1,5 +1,5 @@
 mod completion;
-mod document;
+pub(crate) mod document; // ph: for `ide::fold`, as is `text_decorations`
 pub(crate) mod editor;
 mod info;
 pub mod lsp;
@@ -13,7 +13,7 @@ mod select;
 mod spinner;
 pub(crate) mod statusline; // ph: the status bar in `ide` draws from it
 mod text;
-mod text_decorations;
+pub(crate) mod text_decorations;
 
 use crate::compositor::Compositor;
 use crate::filter_picker_entry;

@@ -3,6 +3,7 @@ use crate::{
     compositor::{Component, Context, Event, EventResult},
     events::{OnModeSwitch, PostCommand},
     handlers::completion::CompletionItem,
+    ide::fold, // ph:
     key,
     keymap::{KeymapResult, Keymaps},
     ui::{
@@ -119,27 +120,35 @@ impl EditorView {
             decorations.add_decoration(line_decoration);
         }
 
-        let syntax_highlighter =
-            Self::doc_syntax_highlighter(doc, view_offset.anchor, inner.height, &loader);
+        // ph: the lines in sight, which folds split up
+        let text = doc.text().slice(..);
+        let runs = fold::runs(text, doc.hidden(view.id), view_offset.anchor, inner.height);
+        let syntax_highlighter: Vec<_> = runs
+            .iter()
+            .filter_map(|&(anchor, lines)| {
+                Self::doc_syntax_highlighter(doc, anchor, lines, &loader)
+            })
+            .collect();
         let mut overlays = Vec::new();
 
-        overlays.push(Self::overlay_syntax_highlights(
-            doc,
-            view_offset.anchor,
-            inner.height,
-            &text_annotations,
-        ));
+        for &(anchor, lines) in &runs {
+            overlays.push(Self::overlay_syntax_highlights(
+                doc,
+                anchor,
+                lines,
+                &text_annotations,
+            ));
+        }
 
         if doc
             .language_config()
             .and_then(|config| config.rainbow_brackets)
             .unwrap_or(config.rainbow_brackets)
         {
-            if let Some(overlay) =
-                Self::doc_rainbow_highlights(doc, view_offset.anchor, inner.height, theme, &loader)
-            {
-                overlays.push(overlay);
-            }
+            // ph: each run
+            overlays.extend(runs.iter().filter_map(|&(anchor, lines)| {
+                Self::doc_rainbow_highlights(doc, anchor, lines, theme, &loader)
+            }));
         }
 
         if let Some(overlay) = Self::doc_document_link_highlights(doc, theme) {
@@ -194,6 +203,10 @@ impl EditorView {
                 cache: &editor.cursor_cache,
                 primary_cursor,
             });
+        }
+        // ph: before the diagnostics, which go behind it
+        if let Some(placeholders) = fold::Placeholders::new(doc, view, theme, is_focused) {
+            decorations.add_decoration(placeholders);
         }
         let width = view.inner_width(doc);
         let config = doc.config.load();

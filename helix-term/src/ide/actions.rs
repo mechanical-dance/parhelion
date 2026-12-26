@@ -68,6 +68,10 @@ const NAMED: &[(&str, &str)] = &[
         "View: Toggle Relative Line Numbers",
         "toggle_relative_numbers",
     ),
+    ("View: Fold Block", "fold_block"),
+    ("View: Expand Block", "expand_block"),
+    ("View: Fold All", "fold_all"),
+    ("View: Expand All", "expand_all"),
     ("View: Theme", "theme_list"),
     ("View: Files", "files_panel"),
     ("View: Toggle Git-Ignored Files", ":toggle-git-ignored"),
@@ -274,6 +278,10 @@ mod tests {
         assert_eq!(key("Git: Pull"), "Cmd+T");
         assert_eq!(key("Git: Show Log"), "Shift+F2");
         assert_eq!(key("View: Next Panel"), "Cmd+Shift+]");
+        assert_eq!(key("View: Fold Block"), "Cmd+-");
+        assert_eq!(key("View: Expand Block"), "Cmd+=");
+        assert_eq!(key("View: Fold All"), "Cmd+Shift+-");
+        assert_eq!(key("View: Expand All"), "Cmd+Shift+=");
         assert_eq!(key("File: Save"), "Cmd+S");
         assert_eq!(key("Navigate: Go to Definition"), "g d");
         assert_eq!(key("View: Toggle Soft Wrap"), "");

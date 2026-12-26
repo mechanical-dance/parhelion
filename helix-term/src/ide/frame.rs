@@ -100,6 +100,8 @@ pub enum Grab {
     Edge(Side, u16),
     Panel(Side),
     Editor,
+    /// Nothing: the click has done all it does.
+    Done,
 }
 
 /// Where the editor is, to notice that a command run from a panel went somewhere.

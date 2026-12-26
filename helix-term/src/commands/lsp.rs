@@ -1445,6 +1445,14 @@ fn compute_inlay_hints_for_view(
     let last_line = first_visible_line
         .saturating_add(view_height.saturating_mul(2))
         .min(len_lines);
+    // ph: the lines in sight reach further with some folded
+    let last_line = match doc.hidden(view_id) {
+        [] => last_line,
+        hidden => {
+            let rows = view_height.saturating_mul(2) as isize;
+            helix_core::folds::line_in_sight(doc_text.slice(..), hidden, first_visible_line, rows)
+        }
+    };
 
     let new_doc_inlay_hints_id = DocumentInlayHintsId {
         first_line,

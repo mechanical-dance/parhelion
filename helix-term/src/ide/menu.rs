@@ -93,6 +93,10 @@ fn one_key(key: &KeyEvent) -> String {
                     held |= KeyModifiers::SHIFT;
                     if c == '{' { "[" } else { "]" }.into()
                 }
+                '_' | '+' if held.contains(KeyModifiers::SUPER) => {
+                    held |= KeyModifiers::SHIFT;
+                    if c == '_' { "-" } else { "=" }.into()
+                }
                 c => c.to_ascii_uppercase().to_string(),
             }
         }
@@ -143,6 +147,11 @@ pub fn on_code(keys: &ReverseKeymap) -> Vec<Item> {
         Item::command("Quick fix", "code_action", keys),
         Item::command("Rename", "rename_symbol", keys),
         Item::command("Comment the line", "toggle_comments", keys),
+        Item::rule(),
+        Item::command("Fold the block", "fold_block", keys),
+        Item::command("Expand the block", "expand_block", keys),
+        Item::command("Fold all", "fold_all", keys),
+        Item::command("Expand all", "expand_all", keys),
         Item::rule(),
         Item::command("Copy", "yank_to_clipboard", keys),
         Item::command("Paste", "paste_clipboard_after", keys),
