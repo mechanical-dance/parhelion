@@ -185,11 +185,19 @@ impl Frame {
             // No room for a name: which one of how many, over the end of the row.
             let label = format!(" {}/{} ", current + 1, names.len());
             let from = row.right().saturating_sub(width(&label)).max(row.x);
+            // A panel's name it would cover only in part goes altogether.
+            let covered = self.hits[first_hit..].iter();
+            let clear = covered
+                .filter(|(r, _)| r.right() > from)
+                .map(|(r, _)| r.x)
+                .fold(from, u16::min);
+            let blank = " ".repeat(usize::from(from - clear));
+            p.put(clear, row.y, from, &blank, dim);
+            self.hits.retain(|(r, _)| r.y != row.y || r.right() <= from);
             p.put(from, row.y, row.right(), &label, text(look.text, true));
             let next = Hit::Tab(panel, (current + 1) % names.len());
             let area = Rect::new(from, row.y, row.right() - from, 1);
-            // In front of the panel name it may cover.
-            self.hits.insert(first_hit, (area, next));
+            self.hits.push((area, next));
             return;
         };
         p.put(x, row.y, end, "│", text(look.faint, false));
