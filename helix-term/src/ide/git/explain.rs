@@ -19,6 +19,10 @@ impl Doing {
     }
 }
 
+fn complaint(line: &str) -> bool {
+    line.starts_with("fatal: ") || line.starts_with("error: ")
+}
+
 /// What the program's output means.
 pub fn plain(doing: Doing, out: &str) -> String {
     let has = |words: &str| out.contains(words);
@@ -62,8 +66,15 @@ pub fn plain(doing: Doing, out: &str) -> String {
         "the remote could not be read"
     } else if has("nothing to commit") || has("no changes added to commit") {
         "there is nothing to commit"
+    } else if has("would make") && has("empty") {
+        "amending would leave the commit empty"
+    } else if doing == Doing::Commit && !out.lines().any(complaint) {
+        // Git says what is wrong itself; only a hook stops it with words of its own.
+        "a hook stopped it"
+    } else if doing == Doing::Push && has("failed to push some refs") {
+        "a pre-push hook stopped it"
     } else {
-        // Git's own complaint, or a hook's last words.
+        // Git's own complaint, or else its last words.
         let line = |prefix: &str| out.lines().find_map(|l| l.strip_prefix(prefix));
         line("fatal: ")
             .or_else(|| line("error: "))
@@ -87,7 +98,7 @@ mod tests {
         assert!(plain(Doing::Push, hook).ends_with("the remote refused it"));
         assert_eq!(
             plain(Doing::Commit, "lint: a.rs is wrong\n"),
-            "Commit failed: lint: a.rs is wrong"
+            "Commit failed: a hook stopped it"
         );
         assert_eq!(
             plain(Doing::Commit, "hint\nfatal: bad thing\nmore\n"),

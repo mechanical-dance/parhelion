@@ -97,10 +97,14 @@ async fn cmd_k_writes_a_commit_and_saving_makes_it() -> anyhow::Result<()> {
     let (mut ph, here, _dir) = repository().await;
     fs::write(here.join("a.txt"), "one\nchanged\n")?;
     fs::write(here.join("b.txt"), "b\n")?;
+    // The tree doesn't open the git directory to show the message.
+    ph.keys("<F1>").await;
+    ph.frame().set_focus(None);
     // From insert mode.
     commit_buffer(&mut ph, "i<Cmd-k>").await;
     assert_eq!(ph.editor().mode(), Mode::Normal);
     assert!(ph.text().contains("# [x] ?? b.txt"), "{}", ph.text());
+    assert!(!ph.shows("COMMIT_DRAFT"));
 
     // Saving without a message does nothing.
     ph.keys("<Cmd-s>").await;
@@ -139,7 +143,7 @@ async fn a_message_is_never_lost() -> anyhow::Result<()> {
     fs::set_permissions(&hook, std::os::unix::fs::PermissionsExt::from_mode(0o755))?;
     ph.keys("<Cmd-s>").await;
     until(&mut ph, "the hook", |ph| ph.shows("esc close")).await;
-    assert!(ph.shows("Commit failed: a.txt is untidy"));
+    assert!(ph.shows("Commit failed: a hook stopped it") && ph.shows("a.txt is untidy"));
     assert_eq!(name(&ph), "COMMIT_EDITMSG");
     // The box takes no keys, and Esc closes it.
     ph.keys("A more<esc>").await;
@@ -270,5 +274,15 @@ async fn shift_f2_lists_the_log() -> anyhow::Result<()> {
     assert_eq!(ph.focused(), None);
     ph.keys("<S-F2><S-F2>").await;
     assert!(!ph.shows("shift+F2 Log"), "focused: closes");
+
+    // A click chooses a commit, and the wheel moves on from it.
+    ph.keys("<S-F2>").await;
+    until(&mut ph, "the log", |ph| ph.shows("* ") && ph.shows("first")).await;
+    let (_, y) = ph.find("add b");
+    let x = ph.find("Log: ").0;
+    ph.click(LEFT, x, y + 1).await;
+    until(&mut ph, "the clicked commit", |ph| ph.shows("a.txt |")).await;
+    ph.mouse(Kind::ScrollUp, x, y).await;
+    until(&mut ph, "the one above", |ph| ph.shows("b.txt |")).await;
     Ok(())
 }

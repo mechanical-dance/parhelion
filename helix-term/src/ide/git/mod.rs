@@ -283,7 +283,7 @@ macro_rules! when_run {
 
 /// Show `text` in the buffer at `path`, which may already be open.
 fn show(editor: &mut Editor, path: &Path, text: String) -> anyhow::Result<()> {
-    if editor.mode() == Mode::Insert {
+    if editor.mode() != Mode::Normal {
         editor.enter_normal_mode();
     }
     let open = editor.document_id_by_path(path);

@@ -145,7 +145,7 @@ fn a_hook_stops_the_commit_and_says_why() {
     fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
     write(&w.repo.root, "a", "two\n");
     let (why, words) = make_commit(&w.repo, &tick(&w.repo, "x", |t| t)).unwrap_err();
-    assert_eq!(why, "Commit failed: a is not tidy");
+    assert_eq!(why, "Commit failed: a hook stopped it");
     assert!(words.contains("a is not tidy"));
 }
 
