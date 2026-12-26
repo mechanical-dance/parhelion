@@ -62,6 +62,11 @@
 | `:git-pull` | Pull the branch and read the open files again. |
 | `:git-pr` | Write a pull request: saving the buffer runs gh pr create. |
 | `:git-blame-line` | Show who last changed the line. |
+| `:term` | Run a command in a new terminal; without one, open a shell. |
+| `:term-new` | Open another terminal. |
+| `:term-next` | Go to the next terminal. |
+| `:term-previous` | Go to the previous terminal. |
+| `:term-close` | Close the current terminal, ending its program. |
 | `:toggle-git-ignored` | Hide or show what Git ignores in the file tree, until ph quits or reloads its config. |
 | `:scan-project` | List the problems of the whole project in the Problems panel, asking the running language servers. |
 | `:ignore-diagnostic` | Silence the diagnostic at the cursor with the language server's disable/ignore code action. |

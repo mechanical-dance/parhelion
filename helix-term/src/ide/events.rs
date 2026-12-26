@@ -14,7 +14,7 @@ use super::{
     frame::{place, Grab, Hit},
     menu::{self, ContextMenu},
     paint::has,
-    panel::{Reply, Side},
+    panel::{Open, Reply, Side},
 };
 use crate::{
     commands::{self, MappableCommand},
@@ -42,6 +42,11 @@ const KEEP_FOCUS: &[&str] = &[
     "files_panel",
     "git_panel",
     "terminal_panel",
+    "term",
+    "term-new",
+    "term-next",
+    "term-previous",
+    "term-close",
     "problems_panel",
     "chat_panel",
     "next_panel",
@@ -159,6 +164,9 @@ impl EditorView {
         match reply {
             Reply::Done | Reply::Pass => {}
             Reply::Editor => self.frame.set_focus(None),
+            Reply::Terminal(dir) => {
+                self.frame.open_terminal(Open::Shell(Some(dir)));
+            }
             Reply::Menu(x, y, items) => {
                 self.frame.set_focus(Some(side));
                 return ContextMenu::open(x, y, items);
@@ -300,6 +308,11 @@ impl EditorView {
         match self.frame.hit(x, y) {
             Some(Hit::Panel(i)) if left => {
                 self.frame.show(i);
+                return DONE;
+            }
+            Some(Hit::Tab(i, tab)) if left => {
+                self.frame.show(i);
+                self.frame.panels[i].select_tab(tab);
                 return DONE;
             }
             Some(Hit::File(id)) => {

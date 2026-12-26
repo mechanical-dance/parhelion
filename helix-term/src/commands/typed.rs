@@ -3845,6 +3845,63 @@ pub const TYPABLE_COMMAND_LIST: &[TypableCommand] = &[
             ..Signature::DEFAULT
         },
     },
+    // ph: terminals
+    TypableCommand {
+        name: "term",
+        aliases: &[],
+        doc: "Run a command in a new terminal; without one, open a shell.",
+        fun: crate::ide::commands::term,
+        completer: CommandCompleter::none(),
+        signature: Signature {
+            positionals: (0, Some(1)),
+            raw_after: Some(0),
+            ..Signature::DEFAULT
+        },
+    },
+    TypableCommand {
+        name: "term-new",
+        aliases: &[],
+        doc: "Open another terminal.",
+        fun: crate::ide::commands::term_new,
+        completer: CommandCompleter::none(),
+        signature: Signature {
+            positionals: (0, Some(0)),
+            ..Signature::DEFAULT
+        },
+    },
+    TypableCommand {
+        name: "term-next",
+        aliases: &[],
+        doc: "Go to the next terminal.",
+        fun: crate::ide::commands::term_next,
+        completer: CommandCompleter::none(),
+        signature: Signature {
+            positionals: (0, Some(0)),
+            ..Signature::DEFAULT
+        },
+    },
+    TypableCommand {
+        name: "term-previous",
+        aliases: &[],
+        doc: "Go to the previous terminal.",
+        fun: crate::ide::commands::term_previous,
+        completer: CommandCompleter::none(),
+        signature: Signature {
+            positionals: (0, Some(0)),
+            ..Signature::DEFAULT
+        },
+    },
+    TypableCommand {
+        name: "term-close",
+        aliases: &[],
+        doc: "Close the current terminal, ending its program.",
+        fun: crate::ide::commands::term_close,
+        completer: CommandCompleter::none(),
+        signature: Signature {
+            positionals: (0, Some(0)),
+            ..Signature::DEFAULT
+        },
+    },
     // ph: the next four
     TypableCommand {
         name: "toggle-git-ignored",

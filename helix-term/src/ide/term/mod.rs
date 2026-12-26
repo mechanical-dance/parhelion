@@ -1,13 +1,19 @@
-//! The three panels that are a program in a terminal: lazygit (F2), a shell (F3) and the chat
-//! (F5). A program starts when its panel is first drawn, runs on while the panel is hidden and
-//! ends with ph. When it exits, the panel closes.
+//! The three panels that are a program in a terminal: lazygit (F2), shells (F3) and the chat
+//! (F5). Git and Chat hold one program; the Terminal holds as many as are opened. A program
+//! starts when it is first drawn, runs on while hidden and ends with ph. When it exits, it goes,
+//! and the panel closes with the last one. A command that left something to read stays until it
+//! is dismissed.
 
 mod agent;
 mod input;
+mod names;
 mod screen;
 mod session;
 
-use std::path::{Path, PathBuf};
+use std::{
+    path::{Path, PathBuf},
+    thread::JoinHandle,
+};
 
 use alacritty_terminal::{term::TermMode, vte::ansi::CursorShape};
 use helix_core::Position;
@@ -25,7 +31,7 @@ use self::{
 use super::{
     look::Look,
     paint::{ink, mix, text, width, Paint},
-    panel::{Panel, Reply, Request, Side},
+    panel::{Open, Panel, Reply, Request, Side},
 };
 use crate::{compositor::Context, key};
 
@@ -41,18 +47,39 @@ pub enum Kind {
     Chat,
 }
 
+/// One program and what is on its screen.
+#[derive(Default)]
+struct Program {
+    /// What the title row calls it, in the Terminal.
+    name: String,
+    /// What `:term` was asked to run. Without it, the panel's own program.
+    command: Option<String>,
+    /// Where it starts, if not in the project's folder.
+    dir: Option<PathBuf>,
+    session: Option<Session>,
+    /// Why it could not run.
+    failed: Option<String>,
+    /// A command that ended and left something to read.
+    over: bool,
+    /// It was last told that it has focus.
+    focused: bool,
+}
+
 pub struct Terminal {
     kind: Kind,
-    session: Option<Session>,
-    /// Why the program could not run.
-    failed: Option<String>,
+    programs: Vec<Program>,
+    /// The one showing: the one used last.
+    current: usize,
+    /// The last one is gone, and the panel has yet to hear of it.
+    emptied: bool,
+    /// Programs on their way out.
+    closing: Vec<JoinHandle<()>>,
     /// Run this instead. Tests must not start the real programs.
     stand_in: Option<Vec<String>>,
     /// The colours lazygit was given, and the file they are in.
     theme: Option<(String, PathBuf)>,
     /// What the chat's tools talk to.
     socket: Option<agent::Socket>,
-    focused: bool,
     /// A mouse button went down on the program and is still down.
     held: bool,
 }
@@ -61,12 +88,13 @@ impl Terminal {
     pub fn new(kind: Kind) -> Self {
         Self {
             kind,
-            session: None,
-            failed: None,
+            programs: Vec::new(),
+            current: 0,
+            emptied: false,
+            closing: Vec::new(),
             stand_in: cfg!(feature = "integration").then(|| vec!["/bin/cat".into()]),
             theme: None,
             socket: None,
-            focused: false,
             held: false,
         }
     }
@@ -79,8 +107,73 @@ impl Terminal {
         panel
     }
 
+    fn program(&self) -> Option<&Program> {
+        self.programs.get(self.current)
+    }
+
+    fn session(&self) -> Option<&Session> {
+        self.program()?.session.as_ref()
+    }
+
+    fn over(&self) -> bool {
+        self.program().is_some_and(|p| p.over)
+    }
+
+    /// One more, shown from now on.
+    fn add(&mut self, command: Option<String>, dir: Option<PathBuf>) {
+        let name = match self.kind {
+            Kind::Terminal => {
+                let dir = dir
+                    .clone()
+                    .unwrap_or_else(|| helix_loader::find_workspace().0);
+                let name = names::of(command.as_deref(), &dir);
+                names::free(name, |name| self.programs.iter().any(|p| p.name == name))
+            }
+            _ => String::new(),
+        };
+        self.programs.push(Program {
+            name,
+            command,
+            dir,
+            ..Program::default()
+        });
+        self.select(self.programs.len() - 1);
+        self.emptied = false;
+    }
+
+    fn select(&mut self, at: usize) {
+        if at < self.programs.len() && at != self.current {
+            self.current = at;
+            self.held = false;
+        }
+    }
+
+    /// End one and forget it. If it was showing, the one after it shows.
+    fn remove(&mut self, at: usize) {
+        let program = self.programs.remove(at);
+        // Ending it can take a moment, which the editor must not wait for.
+        self.closing.retain(|thread| !thread.is_finished());
+        self.closing
+            .push(std::thread::spawn(move || drop(program.session)));
+        if at == self.current {
+            self.held = false;
+        }
+        if at < self.current || self.current == self.programs.len() {
+            self.current = self.current.saturating_sub(1);
+        }
+        self.emptied = self.programs.is_empty();
+        if self.emptied {
+            self.socket = None;
+        }
+    }
+
     fn start(&mut self, size: (u16, u16), look: &Look, cx: &Context) {
-        let mut cwd = helix_loader::find_workspace().0;
+        let program = &self.programs[self.current];
+        let command = program.command.clone();
+        let mut cwd = program
+            .dir
+            .clone()
+            .unwrap_or_else(|| helix_loader::find_workspace().0);
         let redraw = helix_event::redraw_requester();
         if self.kind == Kind::Chat {
             cwd = chat_dir(cx.editor).unwrap_or(cwd);
@@ -90,7 +183,9 @@ impl Terminal {
             );
         }
         let socket = self.socket.as_ref().map(|s| s.path().to_owned());
-        let launch: Launch = if let Some(argv) = self.stand_in.clone() {
+        let launch: Launch = if let Some(line) = command {
+            Box::new(move || run_line(&line))
+        } else if let Some(argv) = self.stand_in.clone() {
             Box::new(move || {
                 let mut command = CommandBuilder::new(&argv[0]);
                 command.args(&argv[1..]);
@@ -115,12 +210,15 @@ impl Terminal {
                 }
             }
         };
-        self.session = Some(Session::start(launch, cwd, size, colors(look), redraw));
+        let session = Session::start(launch, cwd, size, colors(look), redraw);
+        self.programs[self.current].session = Some(session);
     }
 
     /// Keep lazygit in the theme's colours. It reads its config again when it gets focus.
     fn retheme(&mut self, look: &Look) {
-        let (Some((given, file)), Some(session)) = (&mut self.theme, &self.session) else {
+        let session = self.programs.get(self.current);
+        let session = session.and_then(|p| p.session.as_ref());
+        let (Some((given, file)), Some(session)) = (&mut self.theme, session) else {
             return;
         };
         let yaml = lazygit_theme(look);
@@ -142,16 +240,63 @@ impl Terminal {
         });
     }
 
+    /// Tell the programs that ask which of them has focus.
+    fn tell_focus(&mut self, focused: bool) {
+        for (i, program) in self.programs.iter_mut().enumerate() {
+            let now = focused && i == self.current;
+            let Some(session) = &program.session else {
+                continue;
+            };
+            if std::mem::replace(&mut program.focused, now) == now || program.over {
+                continue;
+            }
+            if session
+                .with_screen(|s| s.mode())
+                .contains(TermMode::FOCUS_IN_OUT)
+            {
+                session.send(if now { *b"\x1b[I" } else { *b"\x1b[O" });
+            }
+        }
+    }
+
+    /// The modes of the program that is there to read what is typed.
     fn mode(&self) -> Option<TermMode> {
-        Some(self.session.as_ref()?.with_screen(|s| s.mode()))
+        if self.over() {
+            return None;
+        }
+        Some(self.session()?.with_screen(|s| s.mode()))
     }
 
     /// Input goes to the newest lines, so the view goes there too.
     fn type_in(&self, bytes: Vec<u8>) {
-        if let Some(session) = &self.session {
+        if let Some(session) = self.session() {
             session.with_screen(|s| s.scroll(0));
             session.send(bytes);
         }
+    }
+
+    fn scroll(&self, lines: i32) {
+        if let Some(session) = self.session() {
+            session.with_screen(|s| s.scroll(lines));
+            helix_event::request_redraw();
+        }
+    }
+
+    /// Keys on what an ended command left.
+    fn read_key(&mut self, key: KeyEvent) -> Reply {
+        let page = self
+            .session()
+            .map_or(1, |s| s.with_screen(|s| s.size().0.max(2) as i32 - 1));
+        match key {
+            key!(Esc) => return Reply::Editor,
+            key!(Enter) => self.remove(self.current),
+            key!(Up) | key!('k') => self.scroll(1),
+            key!(Down) | key!('j') => self.scroll(-1),
+            key!(PageUp) => self.scroll(page),
+            key!(PageDown) => self.scroll(-page),
+            _ => return Reply::Pass,
+        }
+        Reply::Done
     }
 }
 
@@ -208,22 +353,42 @@ impl Panel for Terminal {
     }
 
     fn request(&mut self) -> Option<Request> {
-        if let Some(end) = self.session.as_ref().and_then(Session::ended) {
-            self.session = None;
-            self.socket = None;
-            self.held = false;
-            return match end {
-                // The login shell's word for "there is no such command".
-                Ok(127) if self.kind == Kind::Chat => Some(Request::Run(Box::new(|frame, cx| {
-                    cx.editor.set_error("omp was not found");
-                    frame.close("chat");
-                }))),
-                Ok(_) => Some(Request::Close),
-                Err(why) => {
-                    self.failed = Some(why);
-                    None
+        let mut at = 0;
+        while at < self.programs.len() {
+            let program = &mut self.programs[at];
+            let session = program.session.as_ref().filter(|_| !program.over);
+            match session.and_then(Session::ended) {
+                None => {}
+                Some(Err(why)) => {
+                    program.session = None;
+                    program.failed = Some(why);
+                    self.socket = None;
+                    self.held = false;
                 }
-            };
+                // What a command said is worth more than a tidy panel: it stays.
+                Some(Ok(code))
+                    if program.command.is_some()
+                        && session.is_some_and(|s| s.with_screen(|s| s.finish(code))) =>
+                {
+                    program.over = true;
+                }
+                Some(Ok(code)) => {
+                    self.remove(at);
+                    // The login shell's word for "there is no such command".
+                    if code == 127 && self.kind == Kind::Chat {
+                        self.emptied = false;
+                        return Some(Request::Run(Box::new(|frame, cx| {
+                            cx.editor.set_error("omp was not found");
+                            frame.close("chat");
+                        })));
+                    }
+                    continue;
+                }
+            }
+            at += 1;
+        }
+        if std::mem::take(&mut self.emptied) {
+            return Some(Request::Close);
         }
         let requests = self.socket.as_ref()?.take();
         (!requests.is_empty()).then(|| {
@@ -235,25 +400,64 @@ impl Panel for Terminal {
         })
     }
 
+    fn tabs(&self) -> Option<(Vec<&str>, usize)> {
+        let names = self.programs.iter().map(|p| p.name.as_str());
+        (self.programs.len() > 1).then(|| (names.collect(), self.current))
+    }
+
+    fn select_tab(&mut self, at: usize) {
+        self.select(at);
+    }
+
+    fn open(&mut self, what: Open) {
+        match what {
+            Open::Shell(dir) => self.add(None, dir),
+            Open::Command(line) => self.add(Some(line), None),
+        }
+    }
+
+    fn command(&mut self, name: &str, editor: &mut Editor) {
+        let n = self.programs.len();
+        match name {
+            "close" if n == 0 => editor.set_status("No terminal is open"),
+            // Going to the next one has just opened the panel, which starts the first.
+            _ if n == 0 => {}
+            "next" => self.select((self.current + 1) % n),
+            "previous" => self.select((self.current + n - 1) % n),
+            "close" => self.remove(self.current),
+            _ => {}
+        }
+    }
+
     fn draw(&mut self, area: Rect, focused: bool, p: &mut Paint, cx: &mut Context) {
         let inner = inset(area);
         if inner.area() == 0 {
             return;
         }
         let size = (inner.height, inner.width);
-        if self.session.is_none() && self.failed.is_none() {
+        if self.programs.is_empty() {
+            self.add(None, None);
+        }
+        if self
+            .program()
+            .is_some_and(|p| p.session.is_none() && p.failed.is_none())
+        {
             self.start(size, &p.look, cx);
         }
-        if let Some(why) = &self.failed {
+        if let Some(why) = self.program().and_then(|p| p.failed.as_ref()) {
             let quiet = text(p.look.faint, false);
             p.put(inner.x, inner.y, inner.right(), why, quiet);
             let again = "enter try again";
             p.put(inner.x, inner.y + 1, inner.right(), again, quiet);
         }
         self.retheme(&p.look);
-        let gained = std::mem::replace(&mut self.focused, focused) != focused;
-        let Some(session) = &self.session else { return };
-        session.resize(size.0, size.1);
+        if let Some(session) = self.session() {
+            session.resize(size.0, size.1);
+        }
+        self.tell_focus(focused);
+        let Some(session) = self.session() else {
+            return;
+        };
         session.set_colors(colors(&p.look));
         session.showing();
         let look = p.look;
@@ -262,13 +466,6 @@ impl Panel for Terminal {
             screen.draw(inner, p, look.text);
             screen.scrolled()
         });
-        if gained
-            && session
-                .with_screen(|s| s.mode())
-                .contains(TermMode::FOCUS_IN_OUT)
-        {
-            session.send(if focused { *b"\x1b[I" } else { *b"\x1b[O" });
-        }
         if scrolled > 0 {
             let label = format!(" ↑{scrolled} ");
             let style = text(look.dim, false).bg(ink(mix(look.base, look.bar, 0.7)));
@@ -278,11 +475,16 @@ impl Panel for Terminal {
     }
 
     fn key_event(&mut self, key: KeyEvent, _: &mut Context) -> Reply {
+        if self.over() {
+            return self.read_key(key);
+        }
         let Some(mode) = self.mode() else {
             return match key {
                 key!(Esc) => Reply::Editor,
                 key!(Enter) => {
-                    self.failed = None;
+                    if let Some(program) = self.programs.get_mut(self.current) {
+                        program.failed = None;
+                    }
                     Reply::Done
                 }
                 _ => Reply::Done,
@@ -302,15 +504,21 @@ impl Panel for Terminal {
 
     fn mouse_event(&mut self, event: &MouseEvent, area: Rect, _: &mut Context) -> Reply {
         let inner = inset(area);
-        let Some(mode) = self.mode() else {
-            return Reply::Done;
-        };
-        let Some(session) = &self.session else {
-            return Reply::Done;
-        };
         if inner.area() == 0 {
             return Reply::Done;
         }
+        if self.over() {
+            match event.kind {
+                MouseEventKind::ScrollUp => self.scroll(WHEEL),
+                MouseEventKind::ScrollDown => self.scroll(-WHEEL),
+                MouseEventKind::Moved => return Reply::Pass,
+                _ => {}
+            }
+            return Reply::Done;
+        }
+        let Some(mode) = self.mode() else {
+            return Reply::Done;
+        };
         // A drag that leaves the panel goes on at its edge.
         let column = event.column.clamp(inner.x, inner.right() - 1) - inner.x;
         let row = event.row.clamp(inner.y, inner.bottom() - 1) - inner.y;
@@ -321,6 +529,9 @@ impl Panel for Terminal {
             MouseEventKind::Up(_) => self.held = false,
             _ => {}
         }
+        let Some(session) = self.session() else {
+            return Reply::Done;
+        };
         if let Some(bytes) = input::mouse(event, column, row, mode) {
             session.send(bytes);
             return Reply::Done;
@@ -352,8 +563,7 @@ impl Panel for Terminal {
     fn cursor(&self, area: Rect) -> (Option<Position>, CursorKind) {
         let inner = inset(area);
         let cursor = self
-            .session
-            .as_ref()
+            .session()
             .and_then(|s| s.with_screen(|screen| screen.cursor()));
         match cursor {
             Some((row, column, shape)) if row < inner.height && column < inner.width => (
@@ -374,6 +584,7 @@ impl Panel for Terminal {
     fn hints(&self) -> &'static str {
         match self.kind {
             Kind::Git => "every key goes to lazygit  ⌘⇧[ ] move on",
+            Kind::Terminal if self.over() => "enter close  ↑↓ scroll  ⌘⇧[ ] move on",
             Kind::Terminal => "every key goes to the shell  ⌘⇧[ ] move on",
             Kind::Chat => "enter send  shift+enter new line  ⌘⇧[ ] move on",
         }
@@ -382,12 +593,35 @@ impl Panel for Terminal {
 
 impl Drop for Terminal {
     fn drop(&mut self) {
-        // End the program before its config file goes.
-        self.session = None;
+        // All at once: one that ignores the hangup takes a moment to be made to end.
+        while !self.programs.is_empty() {
+            self.remove(0);
+        }
+        for thread in self.closing.drain(..) {
+            let _ = thread.join();
+        }
+        // The programs have ended, so lazygit's config file can go.
         if let Some((_, file)) = &self.theme {
             let _ = std::fs::remove_file(file);
         }
     }
+}
+
+/// What `:term` was given, through a login shell so it finds what the user's PATH finds.
+fn run_line(line: &str) -> CommandBuilder {
+    // Tests must not read the user's profile.
+    let (shell, flags) = if cfg!(feature = "integration") {
+        ("/bin/sh".into(), "-c")
+    } else {
+        (user_shell(), "-lc")
+    };
+    let mut command = CommandBuilder::new(shell);
+    command.args([flags, line]);
+    command
+}
+
+fn user_shell() -> String {
+    std::env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".into())
 }
 
 /// The nearest directory at or above the file being edited that holds `.git` or `.helix`.
@@ -402,8 +636,7 @@ fn chat_dir(editor: &Editor) -> Option<PathBuf> {
 
 /// omp, through a login shell so it finds what the user's PATH finds, with the editor tools.
 fn chat(cache: &Path, socket: Option<&Path>) -> CommandBuilder {
-    let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".into());
-    let mut command = CommandBuilder::new(shell);
+    let mut command = CommandBuilder::new(user_shell());
     let tools = cache.join("helix-tools.ts");
     // Every ph shares this file, and a chat elsewhere may be reading it.
     let written = if std::fs::read(&tools).is_ok_and(|now| now == OMP_TOOLS.as_bytes()) {

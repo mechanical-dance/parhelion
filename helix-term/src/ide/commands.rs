@@ -1,14 +1,25 @@
 //! ph's own commands. They have names like Helix's, so keys, the space menu and the command list
 //! find them the same way.
 
-use super::themes::{self, ThemeList};
+use helix_core::command_line::Args;
+use helix_view::Editor;
+
 pub use super::{
     actions::find_action,
     edit::*,
     fold::{expand_all, expand_block, fold_all, fold_block, toggle_fold},
     markdown::markdown_view,
 };
-use crate::{commands::Context, compositor, ui::EditorView};
+use super::{
+    themes::{self, ThemeList},
+    Frame, Open,
+};
+use crate::{
+    commands::Context,
+    compositor::{self, Compositor},
+    job,
+    ui::{EditorView, PromptEvent},
+};
 
 /// Do something with the frame once the key that asked for it is handled.
 fn with_frame(
@@ -79,6 +90,78 @@ pub fn panel_edge_up(cx: &mut Context) {
 
 pub fn panel_edge_down(cx: &mut Context) {
     move_edge(cx, 0, 1);
+}
+
+/// For a typed command, which can only reach the frame a moment later.
+fn later(cx: &mut compositor::Context, act: impl FnOnce(&mut Frame, &mut Editor) + Send + 'static) {
+    cx.jobs.callback(async {
+        Ok(job::Callback::EditorCompositor(Box::new(
+            |editor: &mut Editor, compositor: &mut Compositor| {
+                if let Some(view) = compositor.find::<EditorView>() {
+                    act(&mut view.frame, editor);
+                }
+            },
+        )))
+    });
+}
+
+/// Open a new terminal and go to it.
+pub fn new_terminal(cx: &mut compositor::Context, what: Open) {
+    later(cx, |frame, editor| {
+        if !frame.open_terminal(what) {
+            editor.set_status("A little more room, please");
+        }
+    });
+}
+
+/// `:term <command>`, or a shell without one.
+pub fn term(cx: &mut compositor::Context, args: Args, event: PromptEvent) -> anyhow::Result<()> {
+    if event != PromptEvent::Validate {
+        return Ok(());
+    }
+    let line = args.join(" ");
+    let what = match line.trim() {
+        "" => Open::Shell(None),
+        line => Open::Command(line.into()),
+    };
+    new_terminal(cx, what);
+    Ok(())
+}
+
+pub fn term_new(cx: &mut compositor::Context, _: Args, event: PromptEvent) -> anyhow::Result<()> {
+    if event == PromptEvent::Validate {
+        new_terminal(cx, Open::Shell(None));
+    }
+    Ok(())
+}
+
+fn terminal_command(
+    cx: &mut compositor::Context,
+    event: PromptEvent,
+    name: &'static str,
+) -> anyhow::Result<()> {
+    if event == PromptEvent::Validate {
+        later(cx, move |frame, editor| {
+            frame.terminal_command(name, editor)
+        });
+    }
+    Ok(())
+}
+
+pub fn term_next(cx: &mut compositor::Context, _: Args, event: PromptEvent) -> anyhow::Result<()> {
+    terminal_command(cx, event, "next")
+}
+
+pub fn term_previous(
+    cx: &mut compositor::Context,
+    _: Args,
+    event: PromptEvent,
+) -> anyhow::Result<()> {
+    terminal_command(cx, event, "previous")
+}
+
+pub fn term_close(cx: &mut compositor::Context, _: Args, event: PromptEvent) -> anyhow::Result<()> {
+    terminal_command(cx, event, "close")
 }
 
 pub fn log_panel(cx: &mut Context) {

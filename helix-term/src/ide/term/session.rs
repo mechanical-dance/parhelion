@@ -18,6 +18,8 @@ use super::screen::{Answers, Colors, Screen};
 
 /// How long a program gets to end by itself before it is made to.
 const GRACE: Duration = Duration::from_millis(800);
+/// How long what it printed last gets to arrive, when something else still holds the pty.
+const DRAIN: Duration = Duration::from_millis(300);
 
 /// What to run. Building it may touch the disk, so that happens on the session's own thread.
 pub type Launch = Box<dyn FnOnce() -> CommandBuilder + Send>;
@@ -36,14 +38,16 @@ struct Shared {
     process: Mutex<Process>,
     /// New output that has not been drawn.
     fresh: AtomicBool,
-    /// Its exit code, or why it never ran.
-    end: Mutex<Option<Result<u32, String>>>,
+    /// Its exit code, or why it never ran, and since when.
+    end: Mutex<Option<(Result<u32, String>, Instant)>>,
     ended: AtomicBool,
+    /// Everything it wrote has been read.
+    drained: AtomicBool,
 }
 
 impl Shared {
     fn end(&self, how: Result<u32, String>) {
-        *self.end.lock().unwrap() = Some(how);
+        *self.end.lock().unwrap() = Some((how, Instant::now()));
         self.ended.store(true, Ordering::SeqCst);
     }
 }
@@ -75,6 +79,7 @@ impl Session {
             fresh: AtomicBool::new(false),
             end: Mutex::new(None),
             ended: AtomicBool::new(false),
+            drained: AtomicBool::new(false),
         });
         let thread = shared.clone();
         let redraw = Arc::new(redraw);
@@ -132,9 +137,14 @@ impl Session {
         }
     }
 
-    /// The exit code, or why it never ran. `None` while it runs.
+    /// The exit code, or why it never ran. `None` while it runs, and until what it wrote last is
+    /// on its screen.
     pub fn ended(&self) -> Option<Result<u32, String>> {
-        self.shared.end.lock().unwrap().clone()
+        let end = self.shared.end.lock().unwrap();
+        let (how, since) = end.as_ref()?;
+        let read =
+            how.is_err() || self.shared.drained.load(Ordering::SeqCst) || since.elapsed() >= DRAIN;
+        read.then(|| how.clone())
     }
 
     #[cfg(test)]
@@ -264,6 +274,8 @@ fn run(
                 wake();
             }
         }
+        read.drained.store(true, Ordering::SeqCst);
+        wake();
     });
     // Waited for apart from reading: something left in the background can hold the pty open.
     let wait = shared.clone();
@@ -271,6 +283,10 @@ fn run(
         let code = child.wait().map(|status| status.exit_code());
         wait.end(code.map_err(|err| err.to_string()));
         redraw();
+        if !wait.drained.load(Ordering::SeqCst) {
+            std::thread::sleep(DRAIN);
+            redraw();
+        }
     });
 
     // The screen can write to the program as well. Holding on to it here would keep the channel
