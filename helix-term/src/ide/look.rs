@@ -307,20 +307,20 @@ mod tests {
     }
 
     #[test]
-    fn our_own_colours_are_the_prototypes() {
+    fn our_own_colors_are_a_glory_at_night() {
         let l = Look::of(&load(&loader(), OURS).unwrap());
         for (c, want) in [
-            (l.text, 0xF0F5F7),
-            (l.soft, 0xC3D0D5),
-            (l.faint, 0x8DA2AC),
-            (l.dim, 0x8DA2AC),
-            (l.base, 0x263640),
-            (l.bar, 0x354A56),
-            (l.float, 0x2D3F4A),
-            (l.cursor, 0xE4EBEE),
-            (l.edge, 0x65808E),
+            (l.text, 0xDDE5E8),
+            (l.soft, 0xA9B8BD),
+            (l.faint, 0x7D919A),
+            (l.dim, 0x7D919A),
+            (l.base, 0x18222A),
+            (l.bar, 0x293A45),
+            (l.float, 0x22303A),
+            (l.cursor, 0xE6CF8C),
+            (l.edge, 0x5A7482),
             (l.shadow, 0x05090C),
-            (l.accent, 0x7CCBF5),
+            (l.accent, 0x7CC4EC),
             (l.ring[0], 0x6F7FD8),
             (l.ring[5], 0xA67FC4),
         ] {

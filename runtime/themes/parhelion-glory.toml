@@ -1,35 +1,42 @@
-# Parhelion's own colours, from the prototype. The ph.* entries set the bars, floats, lines and
-# halo that ph works out for every other theme.
+# Parhelion's own theme, after glories: a night sky, a ring of light around what you're working
+# on, and the sun as the cursor. The ring's six colors run from the shadow outwards (indigo, sky,
+# sea, gold, coral, orchid) and are the only bright ones here. The ph.* entries set the bars,
+# floats, lines and halo that ph works out for every other theme.
 
-"ui.background" = { bg = "base" }
+# Nested brackets go around the ring, with `rainbow-brackets = true` under [editor].
+rainbow = ["gold", "sky", "orchid", "sea", "coral", "indigo"]
+
+"ui.background" = { bg = "night" }
 "ui.text" = "text"
 "ui.text.focus" = { fg = "text", modifiers = ["bold"] }
 "ui.text.inactive" = "faint"
-"ui.text.directory" = "soft"
-"ui.selection" = { bg = "#3F5866" }
-"ui.selection.primary" = { bg = "#456374" }
-"ui.cursor" = { fg = "base", bg = "#A9B8BD" }
-"ui.cursor.primary" = { fg = "base", bg = "#E4EBEE" }
-"ui.cursor.match" = { bg = "#4E6A79" }
-"ui.linenr" = "#697C86"
-"ui.linenr.selected" = "text"
+"ui.text.directory" = "sky"
+"ui.selection" = { bg = "#2B414E" }
+"ui.selection.primary" = { bg = "#345060" }
+"ui.cursor" = { fg = "night", bg = "#A08F62" }
+"ui.cursor.primary" = { fg = "night", bg = "gold" }
+"ui.cursor.primary.select" = { fg = "night", bg = "orchid" }
+"ui.cursor.match" = { fg = "gold", bg = "#3A4A4E", modifiers = ["bold"] }
+"ui.linenr" = "#546873"
+"ui.linenr.selected" = "gold"
 "ui.window" = "line"
 "ui.statusline" = "soft"
 "ui.statusline.inactive" = "faint"
 "ui.popup" = { fg = "text", bg = "float" }
 "ui.menu" = { fg = "text", bg = "float" }
-"ui.menu.selected" = { fg = "text", bg = "#3D5767", modifiers = ["bold"] }
+"ui.menu.selected" = { fg = "text", bg = "#2F4A58", modifiers = ["bold"] }
 "ui.menu.scroll" = { fg = "line", bg = "float" }
 "ui.help" = { fg = "text", bg = "float" }
-"ui.highlight" = { bg = "#2F4652" }
-"ui.virtual" = "#54707E"
-"ui.virtual.ruler" = { bg = "#2D3F4A" }
-"ui.virtual.inlay-hint" = "faint"
-"ui.virtual.jump-label" = { fg = "yellow", modifiers = ["bold"] }
+"ui.highlight" = { bg = "#263844" }
+"ui.virtual" = "#465A66"
+"ui.virtual.ruler" = { bg = "#1E2A33" }
+"ui.virtual.indent-guide" = "#2C3C47"
+"ui.virtual.inlay-hint" = "#6F838C"
+"ui.virtual.jump-label" = { fg = "gold", modifiers = ["bold"] }
 
 "ph.soft" = "soft"
 "ph.faint" = "faint"
-"ph.bar" = "#354A56"
+"ph.bar" = "#293A45"
 "ph.float" = "float"
 "ph.edge" = "line"
 "ph.shadow" = "#05090C"
@@ -40,59 +47,80 @@
 "ph.ring.4" = "#E59A86"
 "ph.ring.5" = "#A67FC4"
 
-"keyword" = "purple"
-"string" = "green"
-"function" = "blue"
-"type" = "yellow"
-"constructor" = "yellow"
-"constant" = "orange"
-"constant.character" = "green"
-"comment" = "#8499A3"
+"keyword" = "orchid"
+"keyword.operator" = "soft"
+"keyword.directive" = "indigo"
+"function" = "sky"
+"function.macro" = "indigo"
+"constructor" = "gold"
+"type" = "gold"
+"type.enum.variant" = "coral"
+"string" = "sea"
+"string.regexp" = "coral"
+"string.special" = "sky"
+"constant" = "coral"
+"constant.character" = "sea"
+"constant.character.escape" = "gold"
+"comment" = { fg = "#758993", modifiers = ["italic"] }
+"comment.block.documentation" = { fg = "#8CA0A9", modifiers = ["italic"] }
+"comment.line.documentation" = { fg = "#8CA0A9", modifiers = ["italic"] }
 "variable" = "text"
-"variable.builtin" = "purple"
-"punctuation" = "soft"
+"variable.builtin" = { fg = "orchid", modifiers = ["italic"] }
+"variable.parameter" = "#CDD8DC"
+"variable.other.member" = "#B9D3E0"
+"punctuation" = "#8DA0A9"
+"punctuation.special" = "gold"
 "operator" = "soft"
-"attribute" = "soft"
-"namespace" = "yellow"
-"tag" = "blue"
-"label" = "purple"
-"special" = "blue"
+"attribute" = "indigo"
+"namespace" = "#AEB9E6"
+"tag" = "sky"
+"label" = "indigo"
+"special" = "gold"
 
-"markup.heading" = "yellow"
+# Headings step out through the ring.
+"markup.heading" = { fg = "gold", modifiers = ["bold"] }
+"markup.heading.1" = { fg = "gold", modifiers = ["bold"] }
+"markup.heading.2" = { fg = "sky", modifiers = ["bold"] }
+"markup.heading.3" = { fg = "sea", modifiers = ["bold"] }
+"markup.heading.4" = { fg = "coral", modifiers = ["bold"] }
+"markup.heading.5" = { fg = "orchid", modifiers = ["bold"] }
+"markup.heading.6" = { fg = "indigo", modifiers = ["bold"] }
+"markup.heading.marker" = "faint"
+"markup.list" = "sky"
 "markup.bold" = { modifiers = ["bold"] }
 "markup.italic" = { modifiers = ["italic"] }
 "markup.strikethrough" = { modifiers = ["crossed_out"] }
-"markup.link.url" = { fg = "blue", underline = { style = "line" } }
-"markup.link.text" = "purple"
-"markup.raw" = "green"
-"markup.quote" = "soft"
+"markup.link.url" = { fg = "sky", underline = { style = "line" } }
+"markup.link.text" = "indigo"
+"markup.raw" = "sea"
+"markup.quote" = { fg = "soft", modifiers = ["italic"] }
 
-"diff.plus" = "green"
-"diff.delta" = "blue"
+"diff.plus" = "sea"
+"diff.delta" = "sky"
 "diff.minus" = "red"
 
 "error" = "red"
-"warning" = "warn"
-"info" = "blue"
-"hint" = "faint"
+"warning" = "gold"
+"info" = "sky"
+"hint" = "indigo"
 "diagnostic.error" = { underline = { color = "red", style = "curl" } }
-"diagnostic.warning" = { underline = { color = "warn", style = "curl" } }
-"diagnostic.info" = { underline = { color = "blue", style = "curl" } }
-"diagnostic.hint" = { underline = { color = "faint", style = "curl" } }
+"diagnostic.warning" = { underline = { color = "gold", style = "curl" } }
+"diagnostic.info" = { underline = { color = "sky", style = "curl" } }
+"diagnostic.hint" = { underline = { color = "indigo", style = "curl" } }
 "diagnostic.unnecessary" = { modifiers = ["dim"] }
 "diagnostic.deprecated" = { modifiers = ["crossed_out"] }
 
 [palette]
-base = "#263640"
-float = "#2D3F4A"
-line = "#65808E"
-text = "#F0F5F7"
-soft = "#C3D0D5"
-faint = "#8DA2AC"
-blue = "#7CCBF5"
-green = "#95DDBB"
-yellow = "#F0D88F"
-orange = "#F2BC96"
-purple = "#C5ABE8"
-red = "#F29A8E"
-warn = "#F0D88F"
+night = "#18222A"
+float = "#22303A"
+line = "#5A7482"
+text = "#DDE5E8"
+soft = "#A9B8BD"
+faint = "#7D919A"
+indigo = "#97A4F0"
+sky = "#7CC4EC"
+sea = "#8FD0B0"
+gold = "#E6CF8C"
+coral = "#E8B48F"
+orchid = "#BE9FE0"
+red = "#E8857A"
