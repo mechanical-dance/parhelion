@@ -665,8 +665,8 @@ async fn enter_opens_a_file_and_the_keys_act_on_it() -> anyhow::Result<()> {
     ph.keys("p").await;
     ph.see("4 in project").await;
 
-    // The server counts in UTF-16; the cursor lands on the word all the same.
-    let (x, y) = ph.find("● 1:5");
+    // The server counts in UTF-16; the column shown and the cursor count characters.
+    let (x, y) = ph.find("● 1:4");
     ph.click(LEFT, x, y).await;
     assert_eq!(ph.focused(), None);
     assert_eq!(ph.place(), ("b.phpull".into(), 1, 4));

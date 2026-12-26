@@ -1,9 +1,9 @@
 //! A scan of the whole project: asks the language servers already running for it about files
 //! that aren't open. No server is started, and no file is opened in the editor.
 //!
-//! Most servers only answer for files they have been told are open, so each file is shown to
-//! the server, asked about and closed again, a few at a time. A server that can answer for the
-//! whole workspace at once is asked that too, and whichever is done first counts.
+//! Most servers only answer for files they have been told are open, so files are shown to the
+//! server a few at a time, asked about and closed again. A server that can answer for the whole
+//! workspace at once is asked that too, and whichever is done first counts.
 
 use std::{
     collections::{BTreeMap, BTreeSet, HashSet},
@@ -15,15 +15,13 @@ use std::{
     time::{Duration, SystemTime},
 };
 
-use futures_util::{
-    future::join_all,
-    stream::{self, StreamExt},
-};
+use futures_util::future::join_all;
 use helix_core::{
     diagnostic::DiagnosticProvider,
     syntax::{self, config::LanguageServerFeature as Feature},
+    Rope,
 };
-use helix_lsp::{lsp, Client, OffsetEncoding};
+use helix_lsp::{lsp, util::lsp_pos_to_pos, Client, OffsetEncoding};
 use helix_view::Editor;
 use parking_lot::{Mutex, MutexGuard};
 use tokio::task::JoinHandle;
@@ -41,6 +39,8 @@ pub struct Found {
     pub diagnostic: lsp::Diagnostic,
     pub provider: DiagnosticProvider,
     pub encoding: OffsetEncoding,
+    /// The column in characters, where the file's text was at hand to count it.
+    pub column: Option<usize>,
 }
 
 #[derive(Default)]
@@ -286,17 +286,24 @@ fn identifier(client: &Client) -> Option<Arc<str>> {
     }
 }
 
-fn found(client: &Client, items: Vec<lsp::Diagnostic>) -> Vec<Found> {
+fn found(client: &Client, items: Vec<lsp::Diagnostic>, text: Option<&Rope>) -> Vec<Found> {
     let provider = DiagnosticProvider::Lsp {
         server_id: client.id(),
         identifier: identifier(client),
     };
+    let encoding = client.offset_encoding();
+    let column = |at: lsp::Position| {
+        let text = text?;
+        let pos = lsp_pos_to_pos(text, at, encoding)?;
+        Some(pos - text.line_to_char(text.char_to_line(pos)))
+    };
     items
         .into_iter()
         .map(|diagnostic| Found {
+            column: column(diagnostic.range.start),
             diagnostic,
             provider: provider.clone(),
-            encoding: client.offset_encoding(),
+            encoding,
         })
         .collect()
 }
@@ -305,29 +312,22 @@ fn found(client: &Client, items: Vec<lsp::Diagnostic>) -> Vec<Found> {
 async fn ask(job: Job, state: &Mutex<State>) {
     let Job { client, files } = job;
     let answered = AtomicUsize::new(0);
-    let answers = stream::iter(files.clone())
-        .map(|(path, language)| {
-            let client = client.clone();
-            async move {
-                let items = ask_file(&client, &path, &language).await;
-                (path, items)
-            }
-        })
-        .buffer_unordered(AT_ONCE);
+    // A batch at a time: a server may give up its answers when a file is opened or closed.
     let sweep = async {
-        let mut answers = std::pin::pin!(answers);
-        while let Some((path, items)) = answers.next().await {
+        for batch in files.chunks(AT_ONCE) {
+            let answers = ask_batch(client.clone(), batch.to_vec()).await;
             let mut s = state.lock();
-            match items {
-                Some(items) if !items.is_empty() => {
-                    let all = s.files.entry(path).or_default();
-                    all.extend(found(&client, items));
+            for (path, answer) in answers {
+                match answer {
+                    Some(found) if !found.is_empty() => {
+                        s.files.entry(path).or_default().extend(found);
+                    }
+                    Some(_) => {}
+                    None => s.failed += 1,
                 }
-                Some(_) => {}
-                None => s.failed += 1,
+                answered.fetch_add(1, Ordering::Relaxed);
+                s.done += 1;
             }
-            answered.fetch_add(1, Ordering::Relaxed);
-            s.done += 1;
             s.change += 1;
             drop(s);
             helix_event::request_redraw();
@@ -352,10 +352,7 @@ async fn ask(job: Job, state: &Mutex<State>) {
     };
     // It answered for everything, so what the sweep has so far is not needed.
     let ours: HashSet<&PathBuf> = files.iter().map(|(path, _)| path).collect();
-    let mut s = state.lock();
-    for all in s.files.values_mut() {
-        all.retain(|f| f.provider.language_server_id() != Some(client.id()));
-    }
+    let mut all = Vec::new();
     for document in report {
         let lsp::WorkspaceDocumentDiagnosticReport::Full(full) = document else {
             continue;
@@ -365,41 +362,74 @@ async fn ask(job: Job, state: &Mutex<State>) {
         };
         let items = full.full_document_diagnostic_report.items;
         if ours.contains(&path) && !items.is_empty() {
-            s.files
-                .entry(path)
-                .or_default()
-                .extend(found(&client, items));
+            let text = tokio::fs::read_to_string(&path).await.ok();
+            let text = text.map(|t| Rope::from(t.as_str()));
+            all.push((path, found(&client, items, text.as_ref())));
         }
+    }
+    let mut s = state.lock();
+    for had in s.files.values_mut() {
+        had.retain(|f| f.provider.language_server_id() != Some(client.id()));
+    }
+    for (path, found) in all {
+        s.files.entry(path).or_default().extend(found);
     }
     s.files.retain(|_, all| !all.is_empty());
     s.done += files.len() - answered.load(Ordering::Relaxed);
     s.change += 1;
 }
 
-/// A file a server was shown for the length of one question.
-struct Borrowed<'a>(&'a Client, lsp::Url);
+/// A file a server was shown for the length of a batch.
+struct Borrowed(Arc<Client>, lsp::Url);
 
-impl Drop for Borrowed<'_> {
+impl Drop for Borrowed {
     fn drop(&mut self) {
         self.0.give_back(&self.1);
     }
 }
 
-/// What the server says about one file. None when it wouldn't say.
-async fn ask_file(client: &Client, path: &Path, language: &str) -> Option<Vec<lsp::Diagnostic>> {
-    let uri = lsp::Url::from_file_path(path).ok()?;
-    let bytes = tokio::fs::read(path).await.ok()?;
-    let Ok(text) = String::from_utf8(bytes) else {
-        return Some(Vec::new());
-    };
-    if text.contains('\0') {
-        return Some(Vec::new());
+/// What the server says about some files: none for a file it wouldn't say anything about. The
+/// files are all shown before the first question, and closed after the last answer.
+async fn ask_batch(
+    client: Arc<Client>,
+    batch: Vec<(PathBuf, String)>,
+) -> Vec<(PathBuf, Option<Vec<Found>>)> {
+    let mut held = Vec::new();
+    let mut shown = Vec::new();
+    let mut answers = Vec::new();
+    for (path, language) in batch {
+        let bytes = tokio::fs::read(&path).await.ok();
+        let (Some(bytes), Ok(uri)) = (bytes, lsp::Url::from_file_path(&path)) else {
+            answers.push((path, None));
+            continue;
+        };
+        let text = String::from_utf8(bytes).ok();
+        let Some(text) = text.filter(|t| !t.contains('\0')) else {
+            answers.push((path, Some(Vec::new())));
+            continue;
+        };
+        let rope = Rope::from(text.as_str());
+        // A file the editor has open is asked about as the editor has it.
+        if client.borrow_document(&uri, text, language) {
+            held.push(Borrowed(client.clone(), uri.clone()));
+        }
+        shown.push((path, uri, rope));
     }
-    // A file the editor has open is asked about as the editor has it.
-    let _held = client
-        .borrow_document(&uri, text, language.into())
-        .then(|| Borrowed(client, uri.clone()));
-    for attempt in 1..=3 {
+    let asked = shown.into_iter().map(|(path, uri, text)| {
+        let client = client.clone();
+        async move {
+            let items = pull(&client, uri).await;
+            let answer = items.map(|items| found(&client, items, Some(&text)));
+            (path, answer)
+        }
+    });
+    answers.extend(join_all(asked).await);
+    drop(held);
+    answers
+}
+
+async fn pull(client: &Client, uri: lsp::Url) -> Option<Vec<lsp::Diagnostic>> {
+    for attempt in 1..=5 {
         let id = lsp::TextDocumentIdentifier::new(uri.clone());
         match client.text_document_diagnostic(id, None)?.await {
             Ok(lsp::DocumentDiagnosticReportResult::Report(
@@ -411,7 +441,7 @@ async fn ask_file(client: &Client, path: &Path, language: &str) -> Option<Vec<ls
                 tokio::time::sleep(Duration::from_millis(200 * attempt)).await;
             }
             Err(err) => {
-                log::info!("{} on {}: {err}", client.name(), path.display());
+                log::info!("{} on {uri}: {err}", client.name());
                 return None;
             }
         }

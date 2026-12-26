@@ -90,7 +90,9 @@ fn unopened(editor: &Editor, scan: &Scan) -> Vec<File> {
     let open: HashSet<&Path> = editor.documents().filter_map(|d| d.path()).collect();
     let ours = |path: &Path| path.starts_with(&scan.root) && !open.contains(path);
     let state = scan.state();
-    let mut all: BTreeMap<&Path, Vec<(&lsp::Diagnostic, OffsetEncoding)>> = BTreeMap::new();
+    // Each with its encoding, and its column in characters where the scan counted it.
+    type Said<'a> = (&'a lsp::Diagnostic, OffsetEncoding, Option<usize>);
+    let mut all: BTreeMap<&Path, Vec<Said>> = BTreeMap::new();
     for (uri, diagnostics) in &editor.diagnostics {
         let Some(path) = uri.as_path().filter(|p| ours(p) && p.exists()) else {
             continue;
@@ -99,20 +101,23 @@ fn unopened(editor: &Editor, scan: &Scan) -> Vec<File> {
             let server = provider.language_server_id();
             let server = server.and_then(|id| editor.language_servers.get_by_id(id));
             let encoding = server.map_or(OffsetEncoding::Utf16, |s| s.offset_encoding());
-            all.entry(path).or_default().push((diagnostic, encoding));
+            all.entry(path)
+                .or_default()
+                .push((diagnostic, encoding, None));
         }
     }
     for (path, found) in state.files.iter().filter(|(path, _)| ours(path)) {
-        let found = found.iter().map(|f| (&f.diagnostic, f.encoding));
+        let found = found.iter().map(|f| (&f.diagnostic, f.encoding, f.column));
         all.entry(path).or_default().extend(found);
     }
     all.into_iter()
-        .map(|(path, diagnostics)| {
+        .map(|(path, mut diagnostics)| {
+            diagnostics.sort_by_key(|(.., column)| column.is_none());
             // Both may have said the same thing.
             let mut seen = HashSet::new();
             let problems = diagnostics
                 .into_iter()
-                .filter_map(|(d, encoding)| {
+                .filter_map(|(d, encoding, column)| {
                     let at = d.range.start;
                     let message = one_line(&d.message);
                     let source = d.source.clone().unwrap_or_default();
@@ -120,7 +125,7 @@ fn unopened(editor: &Editor, scan: &Scan) -> Vec<File> {
                         .then(|| Problem {
                             place: Place::Unopened(at, encoding),
                             line: at.line as usize,
-                            column: at.character as usize,
+                            column: column.unwrap_or(at.character as usize),
                             rank: rank(said(d.severity)),
                             message,
                             source,
