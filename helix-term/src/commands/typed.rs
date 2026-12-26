@@ -561,9 +561,7 @@ fn force_write(cx: &mut compositor::Context, args: Args, event: PromptEvent) -> 
 
 // ph:
 fn is_message(editor: &Editor) -> bool {
-    doc!(editor)
-        .path()
-        .is_some_and(crate::ide::git::is_message)
+    doc!(editor).path().is_some_and(crate::ide::git::is_message)
 }
 
 fn write_buffer_close(
