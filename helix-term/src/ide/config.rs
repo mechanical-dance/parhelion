@@ -14,6 +14,9 @@ line-number = "relative"
 cursorline = true
 color-modes = true
 gutters = ["spacer", "diagnostics", "line-numbers", "spacer", "diff"]
+# Without this, Shift+Enter is an Enter inside Zellij, which grants only the first of the flags
+# Helix asks for and would otherwise be left without any.
+kitty-keyboard-protocol = "enabled"
 
 [cursor-shape]
 insert = "bar"

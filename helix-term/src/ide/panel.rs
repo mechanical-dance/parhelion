@@ -10,11 +10,15 @@ use helix_view::{
     Editor,
 };
 
-use super::{files::Files, menu::Item, paint::Paint, problems::Problems};
-use crate::{
-    compositor::{Component, Context},
-    key,
+use super::{
+    files::Files,
+    menu::Item,
+    paint::Paint,
+    problems::Problems,
+    term::{Kind, Terminal},
+    Frame,
 };
+use crate::compositor::{Component, Context};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Side {
@@ -41,6 +45,16 @@ pub enum Reply {
     Open(Box<dyn Component>),
 }
 
+/// What a panel asks of the frame.
+pub enum Request {
+    /// What it showed is over: close it.
+    Close,
+    /// Do something that takes the whole frame and the editor.
+    Run(Job),
+}
+
+pub type Job = Box<dyn FnOnce(&mut Frame, &mut Context)>;
+
 pub trait Panel {
     /// Used to open and remember it.
     fn id(&self) -> &'static str;
@@ -49,6 +63,12 @@ pub trait Panel {
     fn key(&self) -> &'static str;
     fn side(&self) -> Side;
 
+    /// The fewest rows a bottom panel can work in, its title row included. It is shown that tall
+    /// even when its side is set smaller, screen permitting.
+    fn least_height(&self) -> u16 {
+        0
+    }
+
     /// A quiet word after the name, such as a count.
     fn note(&self) -> Option<String> {
         None
@@ -56,6 +76,18 @@ pub trait Panel {
 
     /// Before every frame, shown or not: what the title row says may depend on the editor.
     fn update(&mut self, _editor: &Editor) {}
+
+    /// Before every frame, shown or not. A panel whose own threads have news asks for a redraw
+    /// and hands it over here.
+    fn request(&mut self) -> Option<Request> {
+        None
+    }
+
+    /// True for a panel that can change files or the repository, such as one with a program in
+    /// it. Everyone is told to look again when the focus leaves it.
+    fn changes_files(&self) -> bool {
+        false
+    }
 
     /// One of the typed commands that belongs to this panel.
     fn command(&mut self, _name: &str, _editor: &mut Editor) {}
@@ -102,54 +134,13 @@ pub trait Panel {
     fn set_root(&mut self, _root: &Path) {}
 }
 
-/// Holds a panel's place until its part is built.
-struct Placeholder {
-    id: &'static str,
-    name: &'static str,
-    key: &'static str,
-    side: Side,
-}
-
-impl Panel for Placeholder {
-    fn id(&self) -> &'static str {
-        self.id
-    }
-    fn name(&self) -> &'static str {
-        self.name
-    }
-    fn key(&self) -> &'static str {
-        self.key
-    }
-    fn side(&self) -> Side {
-        self.side
-    }
-    fn draw(&mut self, _: Rect, _: bool, _: &mut Paint, _: &mut Context) {}
-    fn key_event(&mut self, key: KeyEvent, _: &mut Context) -> Reply {
-        match key {
-            key!(Esc) => Reply::Editor,
-            _ => Reply::Pass,
-        }
-    }
-    fn hints(&self) -> &'static str {
-        "esc back  ⌘⇧[ ] move on"
-    }
-}
-
 /// Every panel, in the order of their keys.
 pub fn all() -> Vec<Box<dyn Panel>> {
-    let hold = |id, name, key, side| -> Box<dyn Panel> {
-        Box::new(Placeholder {
-            id,
-            name,
-            key,
-            side,
-        })
-    };
     vec![
         Box::new(Files::default()),
-        hold("git", "Git", "F2", Side::Bottom),
-        hold("terminal", "Terminal", "F3", Side::Bottom),
+        Box::new(Terminal::new(Kind::Git)),
+        Box::new(Terminal::new(Kind::Terminal)),
         Box::<Problems>::default(),
-        hold("chat", "Chat", "F5", Side::Right),
+        Box::new(Terminal::new(Kind::Chat)),
     ]
 }

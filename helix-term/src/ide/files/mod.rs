@@ -896,10 +896,10 @@ impl Panel for Files {
         self.reread(Duration::ZERO, false);
     }
 
-    fn files_changed(&mut self, saved: bool) {
+    fn files_changed(&mut self, _saved: bool) {
         // Nothing is read before the tree has been shown.
         if !self.root.as_os_str().is_empty() {
-            self.reread(Duration::ZERO, saved);
+            self.reread(Duration::ZERO, true);
         }
     }
 

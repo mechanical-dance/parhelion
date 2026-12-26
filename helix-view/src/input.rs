@@ -547,10 +547,24 @@ impl From<termina::event::KeyEvent> for KeyEvent {
                 modifiers,
             }
         } else {
-            Self {
-                code: code.into(),
-                modifiers: modifiers.into(),
+            let mut code: KeyCode = code.into();
+            let modifiers: KeyModifiers = modifiers.into();
+            // ph: a terminal that tells keys apart but doesn't say which character Shift makes,
+            // as Zellij, sends Alt+Shift+c as "c". Keymaps write that as "A-C".
+            if let KeyCode::Char(c) = code {
+                if modifiers.contains(KeyModifiers::SHIFT) {
+                    code = KeyCode::Char(c.to_ascii_uppercase());
+                }
+                // ph: Ctrl+[ is how many people type Esc, and every terminal that doesn't tell
+                // keys apart sends it as that.
+                if c == '[' && modifiers == KeyModifiers::CONTROL {
+                    return Self {
+                        code: KeyCode::Esc,
+                        modifiers: KeyModifiers::NONE,
+                    };
+                }
             }
+            Self { code, modifiers }
         }
     }
 }
@@ -726,6 +740,23 @@ pub fn parse_macro(keys_str: &str) -> anyhow::Result<Vec<KeyEvent>> {
 #[cfg(test)]
 mod test {
     use super::*;
+
+    #[cfg(feature = "term")]
+    #[test]
+    fn keys_a_terminal_tells_apart() {
+        use termina::event::{KeyCode as Code, Modifiers};
+        let key = |c, m| KeyEvent::from(termina::event::KeyEvent::new(Code::Char(c), m));
+        let esc: KeyEvent = "esc".parse().unwrap();
+        assert_eq!(key('[', Modifiers::CONTROL), esc);
+        assert_eq!(key('[', Modifiers::SUPER), "Meta-[".parse().unwrap());
+        assert_eq!(key('[', Modifiers::ALT), "A-[".parse().unwrap());
+        assert_eq!(key('w', Modifiers::CONTROL), "C-w".parse().unwrap());
+        assert_eq!(key('i', Modifiers::CONTROL), "C-i".parse().unwrap());
+        assert_eq!(
+            key('c', Modifiers::ALT | Modifiers::SHIFT).code,
+            KeyCode::Char('C')
+        );
+    }
 
     #[test]
     fn parsing_unmodified_keys() {

@@ -79,6 +79,9 @@ pub struct TerminaBackend {
     capabilities: Capabilities,
     reset_cursor_command: String,
     is_synchronized_output_set: bool,
+    /// ph: our keyboard flags are on the terminal's stack. Leaving comes here twice, and the ones
+    /// below ours belong to whoever started us.
+    is_keyboard_set: bool,
     /// The requested terminal background color, set in `Self::set_background_color`.
     background_color: Option<RgbColor>,
     /// The terminal emulator's background color. This is queried when claiming the terminal so
@@ -253,6 +256,7 @@ impl TerminaBackend {
             capabilities,
             reset_cursor_command,
             is_synchronized_output_set: false,
+            is_keyboard_set: false,
             background_color: None,
             original_background_color,
         })
@@ -358,6 +362,7 @@ impl TerminaBackend {
                 }
             }
         }
+        self.is_keyboard_set = self.capabilities.kitty_keyboard == KittyKeyboardSupport::Full;
 
         if self.capabilities.theme_mode.is_some() {
             // Enable mode 2031 theme mode notifications:
@@ -368,7 +373,7 @@ impl TerminaBackend {
     }
 
     fn disable_extensions(&mut self) -> io::Result<()> {
-        if self.capabilities.kitty_keyboard == KittyKeyboardSupport::Full {
+        if std::mem::take(&mut self.is_keyboard_set) {
             write!(
                 self.terminal,
                 "{}",
