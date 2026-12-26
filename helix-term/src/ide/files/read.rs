@@ -23,10 +23,15 @@ const VCS: [&str; 5] = [".git", ".pijul", ".jj", ".hg", ".svn"];
 
 impl Entry {
     pub fn new(path: PathBuf) -> Self {
+        let dir = path.is_dir();
+        Self::known(path, dir)
+    }
+
+    fn known(path: PathBuf, dir: bool) -> Self {
         let name = path.file_name().unwrap_or_default();
         Self {
             name: name.to_string_lossy().into_owned(),
-            dir: path.is_dir(),
+            dir,
             path,
         }
     }
@@ -55,7 +60,14 @@ pub fn folder(dir: &Path, config: &FilePickerConfig) -> Vec<Entry> {
     let mut entries: Vec<_> = walk
         .filter_map(Result::ok)
         .filter(|e| e.depth() > 0)
-        .map(|e| Entry::new(e.into_path()))
+        .map(|e| match e.file_type() {
+            // The walk already knows, except where a link leads.
+            Some(kind) if !kind.is_symlink() => {
+                let dir = kind.is_dir();
+                Entry::known(e.into_path(), dir)
+            }
+            _ => Entry::new(e.into_path()),
+        })
         .collect();
     order(&mut entries);
     entries

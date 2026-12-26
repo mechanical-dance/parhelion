@@ -400,3 +400,50 @@ async fn space_and_the_keys_from_elsewhere_work_from_the_tree() -> anyhow::Resul
     assert_eq!(ph.rows().len(), 2, "it stays open");
     Ok(())
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_with_an_error_has_a_dot() -> anyhow::Result<()> {
+    use helix_core::diagnostic::{DiagnosticProvider, LanguageServerId};
+    use helix_lsp::lsp;
+
+    let (mut ph, root) = project(&["bad.rs", "fine.rs"]).await;
+    let said = |name: &str, severity| {
+        let diagnostic = lsp::Diagnostic {
+            severity: Some(severity),
+            ..Default::default()
+        };
+        let by = DiagnosticProvider::Lsp {
+            server_id: LanguageServerId::default(),
+            identifier: None,
+        };
+        (
+            helix_core::Uri::from(root.join(name)),
+            vec![(diagnostic, by)],
+        )
+    };
+    let all = &mut ph.app.editor.diagnostics;
+    all.extend([
+        said("bad.rs", lsp::DiagnosticSeverity::ERROR),
+        said("fine.rs", lsp::DiagnosticSeverity::WARNING),
+    ]);
+    ph.keys("<F12>").await;
+    let rows = ph.rows();
+    assert!(rows[0].ends_with('●'), "{rows:?}");
+    assert!(!rows[1].contains('●'), "{rows:?}");
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_click_while_typing_ends_the_typing() -> anyhow::Result<()> {
+    let (mut ph, root) = project(&["one.rs"]).await;
+    ph.keys("<esc>ityped ").await;
+    let (x, y) = ph.find("one.rs");
+    ph.click(LEFT, x, y).await;
+    assert_eq!(ph.path(), root.join("one.rs"));
+    assert_eq!(ph.editor().mode(), Mode::Normal);
+    ph.keys(":bp<ret>").await;
+    assert_eq!(ph.text().trim_end(), "typed", "nothing was lost");
+    ph.keys("u").await;
+    assert_eq!(ph.text().trim_end(), "", "and it can be undone");
+    Ok(())
+}

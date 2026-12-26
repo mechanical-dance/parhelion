@@ -4,6 +4,7 @@
 mod read;
 
 use std::{
+    borrow::Cow,
     collections::{HashMap, HashSet},
     fs,
     path::{Path, PathBuf},
@@ -52,8 +53,8 @@ pub fn use_trash(program: PathBuf) {
 /// What threads and prompts leave for the panel to pick up.
 #[derive(Default)]
 struct Inbox {
-    folders: Vec<(PathBuf, Vec<Entry>)>,
-    marks: Option<Marks>,
+    folders: Vec<(PathBuf, Arc<Vec<Entry>>)>,
+    marks: Option<Arc<Marks>>,
     reading_marks: bool,
     marks_again: bool,
     /// Go to this row.
@@ -99,7 +100,7 @@ pub struct Files {
     fixed: Option<PathBuf>,
     cwd: PathBuf,
     root: PathBuf,
-    folders: HashMap<PathBuf, Vec<Entry>>,
+    folders: HashMap<PathBuf, Arc<Vec<Entry>>>,
     open: HashSet<PathBuf>,
     rows: Vec<Row>,
     changed: bool,
@@ -114,7 +115,7 @@ pub struct Files {
     seek: Option<PathBuf>,
     /// The last row sought, shown even if the ignore rules hide it.
     sought: Option<PathBuf>,
-    marks: Marks,
+    marks: Arc<Marks>,
     rules: FilePickerConfig,
     trusted: bool,
     read_at: Option<Instant>,
@@ -130,7 +131,7 @@ fn rows_of(dir: &Path, depth: u16, tree: &Files, forced: &[&PathBuf], out: &mut 
     let Some(listed) = tree.folders.get(dir) else {
         return;
     };
-    let mut entries = listed.clone();
+    let mut entries = Cow::Borrowed(listed.as_slice());
     for path in forced {
         let child = path
             .strip_prefix(dir)
@@ -139,12 +140,12 @@ fn rows_of(dir: &Path, depth: u16, tree: &Files, forced: &[&PathBuf], out: &mut 
             .map(|first| dir.join(first));
         if let Some(child) = child {
             if !entries.iter().any(|e| e.path == child) && child.exists() {
-                entries.push(Entry::new(child));
-                read::order(&mut entries);
+                entries.to_mut().push(Entry::new(child));
+                read::order(entries.to_mut());
             }
         }
     }
-    for entry in entries {
+    for entry in entries.iter().cloned() {
         let inside = entry.dir && tree.open.contains(&entry.path);
         let path = inside.then(|| entry.path.clone());
         out.push(Row { entry, depth });
@@ -168,13 +169,14 @@ impl Files {
                 self.root = root.unwrap_or_else(|| helix_loader::find_workspace().0);
                 self.cwd = cwd;
                 self.open.clear();
-                self.marks.clear();
+                self.marks = Arc::default();
                 (self.current, self.seek, self.sought) = (None, None, None);
                 (self.selected, self.top) = (0, 0);
                 self.inbox = Shared::default();
             }
             self.rules = rules;
             self.folders.clear();
+            self.changed = true;
             let trust = editor.workspace_trust.query(&self.root, TrustQuery::Git);
             self.trusted = trust.is_trusted();
             self.reread(PATIENCE);
@@ -183,7 +185,7 @@ impl Files {
 
         let current = helix_view::view!(editor).doc;
         let current = editor.document(current).and_then(|doc| doc.path());
-        if current != self.current.as_ref().map(PathBuf::as_path) {
+        if current != self.current.as_deref() {
             self.current = current.map(Path::to_path_buf);
             match &self.current {
                 Some(path) if path.starts_with(&self.root) => self.reveal(path.clone()),
@@ -243,7 +245,6 @@ impl Files {
         self.read(dirs, wait);
         self.read_marks();
         self.read_at = Some(Instant::now());
-        self.changed = true;
     }
 
     fn read(&mut self, dirs: Vec<PathBuf>, wait: Duration) {
@@ -256,7 +257,7 @@ impl Files {
             let new: Vec<_> = had
                 .into_iter()
                 .filter_map(|(had, dir)| {
-                    let entries = read::folder(&dir, &rules);
+                    let entries = Arc::new(read::folder(&dir, &rules));
                     (had.as_ref() != Some(&entries)).then_some((dir, entries))
                 })
                 .collect();
@@ -284,8 +285,8 @@ impl Files {
                 continue;
             }
             inbox.reading_marks = false;
-            if marks != had {
-                inbox.marks = Some(marks);
+            if marks != *had {
+                inbox.marks = Some(Arc::new(marks));
                 helix_event::request_redraw();
             }
             break;
@@ -533,7 +534,7 @@ impl Files {
                     return;
                 }
                 let (path, shown, inbox) = (path.clone(), shown.clone(), inbox.clone());
-                background(PATIENCE * 10, move || {
+                background(PATIENCE, move || {
                     let said = trash(&path)
                         .map(|()| format!("Moved to the Trash: {shown}"))
                         .map_err(|err| format!("Delete failed: {err}"));
@@ -625,6 +626,7 @@ impl Files {
             "fold-all" => self.fold_all(),
             "refresh" => {
                 self.folders.clear();
+                self.changed = true;
                 self.reread(PATIENCE);
             }
             _ => {}
