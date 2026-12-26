@@ -371,6 +371,7 @@ impl Frame {
                 Some(Request::Run(run)) => run(self, cx),
             }
         }
+        self.signal_terminal();
         let focus = self.focus().and_then(|side| self.shown(side));
         let left = std::mem::replace(&mut self.had_focus, focus).filter(|&i| Some(i) != focus);
         if left.is_some_and(|i| self.panels[i].changes_files()) {
@@ -556,6 +557,18 @@ impl Frame {
         self.areas().side(side).map(|r| r.clip_top(1))
     }
 
+    /// The part of a side's panel that has the focus, with the title row if it is under that.
+    fn focused_part(&self, side: Side) -> Option<Rect> {
+        let area = self.areas().side(side)?;
+        let inside = area.clip_top(1);
+        let part = self.panels[self.shown(side)?].part(inside);
+        Some(if part.y == inside.y {
+            Rect::new(part.x, area.y, part.width, part.bottom() - area.y)
+        } else {
+            part
+        })
+    }
+
     pub fn side_at(&self, x: u16, y: u16) -> Option<Side> {
         let a = self.areas();
         Side::ALL
@@ -587,7 +600,7 @@ impl Frame {
         let areas = self.areas();
         let focus = self.focus();
         let r = focus
-            .and_then(|s| areas.side(s))
+            .and_then(|s| self.focused_part(s))
             .unwrap_or_else(|| areas.editor());
         let to = [
             r.x as f32,

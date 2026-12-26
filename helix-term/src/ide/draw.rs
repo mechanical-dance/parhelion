@@ -230,7 +230,7 @@ impl Frame {
         self.hits.extend(hits);
     }
 
-    /// One line between neighbouring panels. The halo lights the lines around the focused panel
+    /// One line between neighbouring panels, and between the parts of one. The halo lights the lines around the focused panel
     /// and moves along them.
     fn draw_lines(&self, p: &mut Paint) {
         let (look, areas) = (p.look, self.areas());
@@ -273,6 +273,13 @@ impl Frame {
             }
             if bottom.is_some() {
                 line(p, x, r.bottom(), "┴");
+            }
+        }
+        for side in Side::ALL {
+            if let (Some(i), Some(inside)) = (self.shown(side), self.inside(side)) {
+                for (x, y, symbol) in self.panels[i].lines(inside) {
+                    line(p, x, y, symbol);
+                }
             }
         }
     }

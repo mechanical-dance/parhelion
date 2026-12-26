@@ -104,6 +104,8 @@ pub struct Memory {
     project: Option<Kept<Project>>,
     theme: Option<String>,
     _flag: Option<Flag>,
+    /// Up while the Terminal has focus.
+    terminal: Option<Flag>,
 }
 
 impl Frame {
@@ -128,14 +130,25 @@ impl Frame {
             }
             kept
         });
+        // A ph that crashed in this pane may have left its flag up.
+        drop(Flag::raise(TERMINAL));
         self.memory = Memory {
             dir: Some(dir),
             sizes: Some(sizes),
             height,
             project,
             theme: None,
-            _flag: Flag::raise(),
+            _flag: Flag::raise(RUNNING),
+            terminal: None,
         };
+    }
+
+    /// Tell Hammerspoon when the Terminal gets focus and when it loses it.
+    pub(super) fn signal_terminal(&mut self) {
+        let focused = self.memory.dir.is_some() && self.focused_id() == Some("terminal");
+        if focused != self.memory.terminal.is_some() {
+            self.memory.terminal = focused.then(|| Flag::raise(TERMINAL)).flatten();
+        }
     }
 
     /// Start a project: with nothing remembered about it, the files show and have focus.
@@ -274,17 +287,22 @@ pub fn last_theme(loader: &Loader) -> Option<Theme> {
         .find_map(|name| look::load(loader, name.trim()))
 }
 
-/// Hammerspoon only sends Cmd+[ and Cmd+] to a ph that has this file, so there is one for as long
-/// as ph runs.
+/// Hammerspoon only sends Cmd+[ and Cmd+] to a ph that has a file in here, so there is one for as
+/// long as ph runs.
+const RUNNING: &str = "panel-focus";
+/// And Cmd+Shift+D only to one that has a file in here: elsewhere that key is Zellij's.
+const TERMINAL: &str = "terminal-focus";
+
+/// A file for Hammerspoon to look for, named after the Zellij pane.
 struct Flag(PathBuf);
 
 impl Flag {
-    fn raise() -> Option<Self> {
+    fn raise(folder: &str) -> Option<Self> {
         let session = std::env::var("ZELLIJ_SESSION_NAME").ok()?;
         let pane = std::env::var("ZELLIJ_PANE_ID").ok()?;
         let file = helix_loader::cache_dir()
             .with_file_name("helix-ide")
-            .join("panel-focus")
+            .join(folder)
             .join(format!("{session}.terminal_{pane}"));
         write(&file, "").ok()?;
         Some(Self(file))

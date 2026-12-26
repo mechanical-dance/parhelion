@@ -147,10 +147,45 @@ impl Session {
         read.then(|| how.clone())
     }
 
-    #[cfg(test)]
     pub fn pid(&self) -> Option<i32> {
         self.shared.process.lock().unwrap().pid
     }
+
+    /// The folder the program is in now.
+    pub fn dir(&self) -> Option<PathBuf> {
+        if self.shared.ended.load(Ordering::SeqCst) {
+            return None;
+        }
+        dir_of(self.pid()?).filter(|dir| dir.is_dir())
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn dir_of(pid: i32) -> Option<PathBuf> {
+    use std::os::unix::ffi::OsStrExt;
+    let size = std::mem::size_of::<libc::proc_vnodepathinfo>();
+    // SAFETY: plain numbers and bytes, for which zero is a value like any other.
+    let mut info: libc::proc_vnodepathinfo = unsafe { std::mem::zeroed() };
+    // SAFETY: the system writes at most `size` bytes to `info`, which has that many.
+    let written = unsafe {
+        let info = (&mut info as *mut libc::proc_vnodepathinfo).cast();
+        libc::proc_pidinfo(pid, libc::PROC_PIDVNODEPATHINFO, 0, info, size as i32)
+    };
+    if written as usize != size {
+        return None;
+    }
+    let path = info.pvi_cdir.vip_path.as_flattened();
+    let path: Vec<u8> = path
+        .iter()
+        .map(|&c| c as u8)
+        .take_while(|&c| c != 0)
+        .collect();
+    (!path.is_empty()).then(|| std::ffi::OsStr::from_bytes(&path).into())
+}
+
+#[cfg(not(target_os = "macos"))]
+fn dir_of(pid: i32) -> Option<PathBuf> {
+    std::fs::read_link(format!("/proc/{pid}/cwd")).ok()
 }
 
 impl Drop for Session {
