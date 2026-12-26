@@ -23,6 +23,8 @@ struct Ph {
     app: Application,
     send: UnboundedSender<std::io::Result<Event>>,
     events: UnboundedReceiverStream<std::io::Result<Event>>,
+    /// The project the panels see: empty, so no test depends on where it runs.
+    project: tempfile::TempDir,
 }
 
 impl Ph {
@@ -34,7 +36,10 @@ impl Ph {
             app: app.with_config(config).build().unwrap(),
             send,
             events: UnboundedReceiverStream::new(events),
+            project: tempfile::tempdir().unwrap(),
         };
+        let root = ph.project.path().canonicalize().unwrap();
+        ph.frame().set_root(&root);
         ph.size(w, h).await;
         ph
     }
@@ -549,3 +554,5 @@ async fn themes_are_shown_while_choosing() -> anyhow::Result<()> {
     assert!(!ph.shows("type to narrow"));
     Ok(())
 }
+
+mod files;

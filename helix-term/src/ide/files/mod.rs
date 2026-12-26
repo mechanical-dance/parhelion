@@ -67,11 +67,20 @@ struct Inbox {
 
 type Shared = Arc<Mutex<Inbox>>;
 
+/// A thread of our own, so quitting never waits for it, that can still ask for a redraw.
+fn spawn(work: impl FnOnce() + Send + 'static) {
+    let runtime = tokio::runtime::Handle::current();
+    thread::spawn(move || {
+        let _inside = runtime.enter();
+        work()
+    });
+}
+
 /// Run `work` on its own thread and give it `wait` to finish. `work` says whether it left
 /// anything; what arrives later asks for a redraw.
 fn background(wait: Duration, work: impl FnOnce() -> bool + Send + 'static) {
     let (done, waiting) = mpsc::sync_channel(0);
-    thread::spawn(move || {
+    spawn(move || {
         if work() && done.send(()).is_err() {
             helix_event::request_redraw();
         }
@@ -212,6 +221,8 @@ impl Files {
                 Err(_) => path.clone(),
             };
             self.open = self.open.iter().map(renamed).collect();
+            // It is the same file in the editor, under its new name.
+            self.current = self.current.as_ref().map(renamed);
         }
         if changed {
             self.reread(PATIENCE);
@@ -266,7 +277,7 @@ impl Files {
         drop(inbox);
         let (shared, root, trusted) = (self.inbox.clone(), self.root.clone(), self.trusted);
         let had = self.marks.clone();
-        thread::spawn(move || loop {
+        spawn(move || loop {
             let marks = read::marks(&root, trusted);
             let mut inbox = shared.lock().unwrap();
             if std::mem::take(&mut inbox.marks_again) {
