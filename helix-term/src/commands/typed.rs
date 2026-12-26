@@ -1807,6 +1807,30 @@ fn fix_all(cx: &mut compositor::Context, _args: Args, event: PromptEvent) -> any
 }
 
 // ph:
+fn toggle_git_ignored(
+    cx: &mut compositor::Context,
+    _args: Args,
+    event: PromptEvent,
+) -> anyhow::Result<()> {
+    if event != PromptEvent::Validate {
+        return Ok(());
+    }
+    let mut config = cx.editor.config().clone();
+    config.file_tree.hide_git_ignored ^= true;
+    let said = if config.file_tree.hide_git_ignored {
+        "The file tree hides what Git ignores"
+    } else {
+        "The file tree shows what Git ignores"
+    };
+    cx.editor
+        .config_events
+        .0
+        .send(ConfigEvent::Update(Box::new(config)))?;
+    cx.editor.set_status(said);
+    Ok(())
+}
+
+// ph:
 fn scan_project(
     cx: &mut compositor::Context,
     _args: Args,
@@ -3725,7 +3749,18 @@ pub const TYPABLE_COMMAND_LIST: &[TypableCommand] = &[
             ..Signature::DEFAULT
         },
     },
-    // ph: the next three
+    // ph: the next four
+    TypableCommand {
+        name: "toggle-git-ignored",
+        aliases: &[],
+        doc: "Hide or show what Git ignores in the file tree, until ph quits or reloads its config.",
+        fun: toggle_git_ignored,
+        completer: CommandCompleter::none(),
+        signature: Signature {
+            positionals: (0, Some(0)),
+            ..Signature::DEFAULT
+        },
+    },
     TypableCommand {
         name: "scan-project",
         aliases: &[],

@@ -1,6 +1,9 @@
 //! ph's frame, driven by keys and the mouse like a user would.
 
-use std::time::Duration;
+use std::{
+    path::{Path, PathBuf},
+    time::Duration,
+};
 
 use helix_term::{
     application::Application,
@@ -211,6 +214,84 @@ async fn panels_keep_keys_from_the_editor() -> anyhow::Result<()> {
     }
     ph.keys("x").await;
     assert_ne!(ph.text(), "", "the editor still works");
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_colon_from_the_tree_or_the_problems_is_the_command_line() -> anyhow::Result<()> {
+    let one = temp_file_with_contents("alpha\n")?;
+    for (key, id) in [("<F1>", "files"), ("<F4>", "problems")] {
+        let mut ph = Ph::new(AppBuilder::new().with_file(one.path(), None), 120, 40).await;
+        ph.keys("i<esc>").await;
+        ph.keys(key).await;
+        ph.keys(":").await;
+        assert!(
+            ph.screen().iter().any(|r| r.starts_with(':')) && ph.shows("write-quit"),
+            "{id}\n{}",
+            ph.screen().join("\n")
+        );
+        ph.keys("<esc>").await;
+        assert_eq!(ph.focused(), Some(id), "never mind keeps the panel");
+
+        // `:w` saves and leaves focus; a command that goes somewhere takes it along.
+        ph.keys("<Cmd-{>iz<esc>").await;
+        ph.keys(key).await;
+        ph.keys(":w<ret>").await;
+        assert!(
+            std::fs::read_to_string(one.path())?.starts_with('z'),
+            "{id}"
+        );
+        assert_eq!(ph.focused(), Some(id));
+        ph.keys(":vsplit<ret>").await;
+        assert_eq!(ph.editor().tree.views().count(), 2);
+        assert_eq!(ph.focused(), None, "{id}");
+        ph.keys(key).await;
+        // `:q` closes the split, as from the editor.
+        ph.keys(":q<ret>").await;
+        assert_eq!(ph.editor().tree.views().count(), 1, "{id}");
+
+        std::fs::write(one.path(), "alpha\n")?;
+    }
+    // With one view left, `:q` quits.
+    let mut ph = Ph::new(AppBuilder::new(), 120, 40).await;
+    ph.keys("<F1>:q").await;
+    for key in parse_macro("<ret>")? {
+        ph.send.send(Ok(Event::Key(KeyEvent::from(key))))?;
+    }
+    let ran = ph.app.event_loop_until_idle(&mut ph.events);
+    let ran = tokio::time::timeout(Duration::from_secs(5), ran).await?;
+    assert!(!ran || ph.app.editor.tree.views().count() == 0, "ph closed");
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn git_keeps_its_height_in_each_project() -> anyhow::Result<()> {
+    let kept = tempfile::tempdir()?;
+    let (here, there) = (Path::new("/one/project"), Path::new("/another"));
+    let height = |ph: &mut Ph| ph.side(Side::Bottom).height;
+    let open = |project: &'static Path, dir: PathBuf| async move {
+        let mut ph = Ph::new(AppBuilder::new(), 120, 50).await;
+        ph.frame().remember_in(dir, Some(project));
+        ph.keys("<F2>").await;
+        ph
+    };
+    let mut ph = open(Path::new("/one/project"), kept.path().into()).await;
+    assert_eq!(height(&mut ph), 19, "38 percent");
+    ph.keys("<Cmd-{><F3>").await;
+    let terminal = height(&mut ph);
+    assert_eq!(terminal, 8);
+    ph.keys("<F2><C-S-up><C-S-up>").await;
+    assert_eq!(height(&mut ph), 21);
+    ph.keys("<F3>").await;
+    assert_eq!(height(&mut ph), terminal, "its own");
+    ph.keys("<F4>").await;
+    assert_eq!(height(&mut ph), terminal);
+    drop(ph);
+
+    for (project, rows) in [(here, 21), (there, 19)] {
+        let mut ph = open(project, kept.path().into()).await;
+        assert_eq!(height(&mut ph), rows, "{}", project.display());
+    }
     Ok(())
 }
 

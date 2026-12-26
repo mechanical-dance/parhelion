@@ -32,6 +32,7 @@ impl Frame {
         if self.tick() {
             helix_event::request_redraw();
         }
+        self.settle_sizes();
         self.note(cx.editor);
         self.watch_git(cx.editor);
         self.attend(cx);

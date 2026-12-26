@@ -98,16 +98,23 @@ fn parse(out: &str) -> Status {
     s
 }
 
-pub(super) fn git(dir: &Path, args: &[&str]) -> Option<String> {
-    let out = Command::new("git")
+/// Git in `dir`, to look and no more.
+pub(super) fn git_command(dir: &Path) -> Command {
+    let mut command = Command::new("git");
+    command
         .arg("-C")
         .arg(dir)
         // Never write the index or run anything the repository asks for while only looking.
         .args(["--no-optional-locks", "-c", "core.fsmonitor=false"])
         .args(["-c", "core.hooksPath=/dev/null"])
+        .stderr(Stdio::null());
+    command
+}
+
+pub(super) fn git(dir: &Path, args: &[&str]) -> Option<String> {
+    let out = git_command(dir)
         .args(args)
         .stdin(Stdio::null())
-        .stderr(Stdio::null())
         .output()
         .ok()?;
     out.status

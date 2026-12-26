@@ -1,5 +1,5 @@
-//! F1: the project's files as a tree. A folder is read when it is opened; Git's state and later
-//! changes on disk are read in the background.
+//! F1: the project's files as a tree, everything that is on disk. A folder is read when it is
+//! opened; Git's state and later changes on disk are read in the background.
 
 mod read;
 
@@ -17,13 +17,13 @@ use std::{
 use helix_loader::workspace_trust::TrustQuery;
 use helix_lsp::lsp::DiagnosticSeverity;
 use helix_view::{
-    editor::{Action, FilePickerConfig},
+    editor::Action,
     graphics::Rect,
     input::{KeyEvent, MouseButton, MouseEvent, MouseEventKind},
     DocumentId, Editor,
 };
 
-use self::read::{Entry, Marks};
+use self::read::{Entry, Marks, VCS};
 use super::{
     menu::Item,
     paint::{text, width, Paint},
@@ -115,10 +115,11 @@ pub struct Files {
     current: Option<PathBuf>,
     /// The row to select once its folders are read.
     seek: Option<PathBuf>,
-    /// The last row sought, shown even if the ignore rules hide it.
+    /// The last row sought, shown even if it is one of the ignored that are hidden.
     sought: Option<PathBuf>,
     marks: Arc<Marks>,
-    rules: FilePickerConfig,
+    /// Leave out what Git ignores.
+    hide_ignored: bool,
     trusted: bool,
     read_at: Option<Instant>,
     /// `n` was typed.
@@ -148,6 +149,10 @@ fn rows_of(dir: &Path, depth: u16, tree: &Files, forced: &[&PathBuf], out: &mut 
         }
     }
     for entry in entries.iter().cloned() {
+        if tree.hide_ignored && entry.ignored && !forced.iter().any(|p| p.starts_with(&entry.path))
+        {
+            continue;
+        }
         let inside = entry.dir && tree.open.contains(&entry.path);
         let path = inside.then(|| entry.path.clone());
         out.push(Row { entry, depth });
@@ -163,20 +168,20 @@ impl Files {
     /// Take up what changed: the project, the settings, what threads brought, the open file.
     fn sync(&mut self, editor: &mut Editor) {
         let cwd = helix_stdx::env::current_working_dir();
-        let rules = editor.config().file_picker.clone();
-        let moved_project = self.cwd != cwd || self.root.as_os_str().is_empty();
-        if moved_project || self.rules != rules {
-            if moved_project {
-                let root = self.fixed.clone();
-                self.root = root.unwrap_or_else(|| helix_loader::find_workspace().0);
-                self.cwd = cwd;
-                self.open.clear();
-                self.marks = Arc::default();
-                (self.current, self.seek, self.sought) = (None, None, None);
-                (self.selected, self.top) = (0, 0);
-                self.inbox = Shared::default();
-            }
-            self.rules = rules;
+        let hide_ignored = editor.config().file_tree.hide_git_ignored;
+        if self.hide_ignored != hide_ignored {
+            self.hide_ignored = hide_ignored;
+            (self.changed, self.follow) = (true, true);
+        }
+        if self.cwd != cwd || self.root.as_os_str().is_empty() {
+            let root = self.fixed.clone();
+            self.root = root.unwrap_or_else(|| helix_loader::find_workspace().0);
+            self.cwd = cwd;
+            self.open.clear();
+            self.marks = Arc::default();
+            (self.current, self.seek, self.sought) = (None, None, None);
+            (self.selected, self.top) = (0, 0);
+            self.inbox = Shared::default();
             self.folders.clear();
             self.changed = true;
             let trust = editor.workspace_trust.query(&self.root, TrustQuery::Git);
@@ -258,12 +263,21 @@ impl Files {
             .into_iter()
             .map(|dir| (self.folders.get(&dir).cloned(), dir))
             .collect();
-        let (inbox, rules) = (self.inbox.clone(), self.rules.clone());
+        let inbox = self.inbox.clone();
         background(wait, move || {
+            let (had, mut listed): (Vec<_>, Vec<_>) = had
+                .into_iter()
+                .map(|(had, dir)| {
+                    let entries = read::folder(&dir);
+                    (had, (dir, entries))
+                })
+                .unzip();
+            read::mark_ignored(&mut listed);
             let new: Vec<_> = had
                 .into_iter()
-                .filter_map(|(had, dir)| {
-                    let entries = Arc::new(read::folder(&dir, &rules));
+                .zip(listed)
+                .filter_map(|(had, (dir, entries))| {
+                    let entries = Arc::new(entries);
                     (had.as_ref() != Some(&entries)).then_some((dir, entries))
                 })
                 .collect();
@@ -397,12 +411,20 @@ impl Files {
             .rows
             .iter()
             .filter(|r| r.entry.dir && !self.open.contains(&r.entry.path))
+            // These can be huge and are rarely what was meant: they open one by one.
+            .filter(|r| !r.entry.ignored && !self.of_version_control(&r.entry.path))
             .map(|r| r.entry.path.clone())
             .collect();
         self.open.extend(dirs.iter().cloned());
         self.read(dirs, PATIENCE);
         self.follow = true;
         self.changed = true;
+    }
+
+    fn of_version_control(&self, path: &Path) -> bool {
+        let rest = path.strip_prefix(&self.root).unwrap_or(path);
+        rest.components()
+            .any(|part| VCS.iter().any(|name| part.as_os_str() == *name))
     }
 
     fn fold_all(&mut self) {

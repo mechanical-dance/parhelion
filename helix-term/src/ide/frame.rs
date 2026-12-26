@@ -23,12 +23,11 @@ const EDITOR_WIDTH: u16 = 30;
 /// On a smaller screen the panels stay out of the way.
 const LEAST: (u16, u16) = (40, 14);
 
-/// One side of the screen: which of its panels it shows, and how big it is.
+/// One side of the screen: which of its panels it shows.
 #[derive(Clone, Copy)]
 struct Slot {
     open: bool,
     panel: usize,
-    size: u16,
 }
 
 /// Where everything is on the screen.
@@ -111,6 +110,8 @@ pub fn place(editor: &Editor) -> Option<Place> {
 pub struct Frame {
     pub(super) panels: Vec<Box<dyn Panel>>,
     slots: [Slot; 3],
+    /// Each panel's own width or height, once it has been shown or one was remembered.
+    sizes: Vec<Option<u16>>,
     /// The side with focus; `None` is the editor.
     focus: Option<Side>,
     screen: Rect,
@@ -143,17 +144,12 @@ impl Default for Frame {
                 .position(|p| p.side() == side)
                 .expect("every side has a panel")
         };
-        let slot = |side, size| Slot {
-            open: false,
-            panel: first(side),
-            size,
-        };
         Self {
-            slots: [
-                slot(Side::Left, 22),
-                slot(Side::Right, 44),
-                slot(Side::Bottom, 8),
-            ],
+            slots: Side::ALL.map(|side| Slot {
+                open: false,
+                panel: first(side),
+            }),
+            sizes: vec![None; panels.len()],
             panels,
             focus: None,
             screen: Rect::default(),
@@ -272,10 +268,13 @@ impl Frame {
     pub fn describe(&self, side: Side) -> Described {
         let slot = self.slots[side as usize];
         let area = self.areas().side(side);
-        let size = area.map_or(slot.size, |r| match side {
-            Side::Bottom => r.height,
-            Side::Left | Side::Right => r.width,
-        });
+        let size = area.map_or_else(
+            || self.size_of(slot.panel),
+            |r| match side {
+                Side::Bottom => r.height,
+                Side::Left | Side::Right => r.width,
+            },
+        );
         let tabs = self.panels.iter().filter(|p| p.side() == side);
         Described {
             shown: area.is_some(),
@@ -356,7 +355,21 @@ impl Frame {
     }
 
     pub(super) fn set_size(&mut self, side: Side, size: i32) {
-        self.slots[side as usize].size = self.fit(side, size.clamp(0, u16::MAX as i32) as u16);
+        let size = self.fit(side, size.clamp(0, u16::MAX as i32) as u16);
+        self.sizes[self.slots[side as usize].panel] = Some(size);
+    }
+
+    fn size_of(&self, panel: usize) -> u16 {
+        self.sizes[panel].unwrap_or_else(|| self.panels[panel].first_size(self.screen))
+    }
+
+    /// What is on screen keeps the size it has, also when the screen's changes later.
+    pub(super) fn settle_sizes(&mut self) {
+        for side in Side::ALL {
+            if let Some(i) = self.shown(side) {
+                self.sizes[i] = Some(self.size_of(i));
+            }
+        }
     }
 
     fn fit(&self, side: Side, size: u16) -> u16 {
@@ -364,7 +377,11 @@ impl Frame {
         match side {
             Side::Left => size.clamp(14, (w / 2).max(14) as u16),
             Side::Right => size.clamp(20, (w * 2 / 3).max(20) as u16),
-            Side::Bottom => size.clamp(4, h.saturating_sub(LEAST.1).max(4)),
+            // Never more than half of what is above the hint line, which is all that is shown.
+            Side::Bottom => {
+                let most = h.saturating_sub(LEAST.1).min(h.saturating_sub(1) / 2);
+                size.clamp(4, most.max(4))
+            }
         }
     }
 
@@ -437,7 +454,7 @@ impl Frame {
         let room = w >= LEAST.0 && h >= LEAST.1;
         let slot = |side: Side| {
             let slot = self.slots[side as usize];
-            (room && slot.open).then(|| self.fit(side, slot.size))
+            (room && slot.open).then(|| self.fit(side, self.size_of(slot.panel)))
         };
         let mut a = Areas::default();
         // The last row is the hint line.
@@ -556,13 +573,22 @@ impl Frame {
         }
     }
 
-    pub fn sizes(&self) -> [u16; 3] {
-        self.slots.map(|s| s.size)
+    /// A panel's width or height, if it has one of its own yet.
+    pub fn size(&self, id: &str) -> Option<u16> {
+        self.sizes[self.find(id)?]
     }
 
-    pub fn set_sizes(&mut self, sizes: [u16; 3]) {
-        for (slot, size) in self.slots.iter_mut().zip(sizes) {
-            slot.size = size;
+    pub fn keep_size(&mut self, id: &str, size: Option<u16>) {
+        if let Some(i) = self.find(id) {
+            self.sizes[i] = size;
+        }
+    }
+
+    /// Every panel of a side at once.
+    #[cfg(test)]
+    fn set_sizes(&mut self, sizes: [u16; 3]) {
+        for (size, panel) in self.sizes.iter_mut().zip(&self.panels) {
+            *size = Some(sizes[panel.side() as usize]);
         }
     }
 }
@@ -678,6 +704,40 @@ mod tests {
             f.set_focus(None);
             f.move_edge(dx, dy);
             assert_eq!(size(&f), was, "{id} is not focused");
+        }
+    }
+
+    #[test]
+    fn git_opens_tall_and_each_panel_keeps_its_own_height() {
+        let mut f = frame(170, 50);
+        let tall = |f: &Frame| f.areas().side(Side::Bottom).unwrap().height;
+        f.toggle("git");
+        assert_eq!(tall(&f), 19, "38 percent");
+        f.settle_sizes();
+        f.set_screen(Rect::new(0, 0, 170, 80));
+        assert_eq!(tall(&f), 19, "and stays as it was left");
+        f.move_edge(0, -1);
+        assert_eq!(tall(&f), 20);
+        for (id, rows) in [("terminal", 8), ("problems", 8), ("git", 20)] {
+            f.toggle(id);
+            assert_eq!(tall(&f), rows, "{id}");
+        }
+        // A short screen still gives lazygit its ten rows, and nothing is forgotten.
+        f.set_screen(Rect::new(0, 0, 170, 24));
+        assert_eq!(tall(&f), 10);
+        assert_eq!(f.size("git"), Some(20));
+        // Dragged past what can be shown, it keeps what was shown.
+        f.set_screen(Rect::new(0, 0, 170, 50));
+        f.drag(Side::Bottom, 0, 60, 0);
+        assert_eq!(f.size("git"), Some(24));
+    }
+
+    #[test]
+    fn a_short_screen_opens_git_at_its_least() {
+        for (h, rows) in [(20, 9), (24, 10), (30, 11)] {
+            let mut f = frame(100, h);
+            f.toggle("git");
+            assert_eq!(f.areas().side(Side::Bottom).unwrap().height, rows, "{h}");
         }
     }
 

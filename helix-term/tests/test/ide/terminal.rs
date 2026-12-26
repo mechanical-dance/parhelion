@@ -201,7 +201,9 @@ async fn the_git_panel_is_tall_enough_for_lazygit() -> anyhow::Result<()> {
     ph.keys("<F3>").await;
     let shell = ph.side(Side::Bottom).height;
     ph.keys("<F2>").await;
-    assert_eq!(ph.side(Side::Bottom).height, 10);
+    assert_eq!(ph.side(Side::Bottom).height, 15, "38 percent");
+    ph.keys(&"<C-S-down>".repeat(12)).await;
+    assert_eq!(ph.side(Side::Bottom).height, 10, "no lower");
     ph.keys("<F3>").await;
     assert_eq!(
         ph.side(Side::Bottom).height,

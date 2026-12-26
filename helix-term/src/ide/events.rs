@@ -110,7 +110,8 @@ impl EditorView {
         }
         self.frame.leaving = None;
         let reply = self.frame.focused_panel()?.key_event(key, cx);
-        if let (Reply::Pass, key!(' ')) = (&reply, key) {
+        // Space and `:` are the editor's, from a panel that has no use for them.
+        if let (Reply::Pass, key!(' ') | key!(':')) = (&reply, key) {
             self.frame.leaving = place(cx.editor);
             return None;
         }
