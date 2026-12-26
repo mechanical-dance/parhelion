@@ -547,10 +547,16 @@ impl From<termina::event::KeyEvent> for KeyEvent {
                 modifiers,
             }
         } else {
-            Self {
-                code: code.into(),
-                modifiers: modifiers.into(),
+            let mut code: KeyCode = code.into();
+            let modifiers: KeyModifiers = modifiers.into();
+            // ph: a terminal that tells keys apart but doesn't say which character Shift makes,
+            // as Zellij, sends Alt+Shift+c as "c". Keymaps write that as "A-C".
+            if let KeyCode::Char(c) = code {
+                if modifiers.contains(KeyModifiers::SHIFT) {
+                    code = KeyCode::Char(c.to_ascii_uppercase());
+                }
             }
+            Self { code, modifiers }
         }
     }
 }

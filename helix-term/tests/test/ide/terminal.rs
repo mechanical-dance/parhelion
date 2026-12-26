@@ -195,6 +195,37 @@ async fn resizing_the_panel_resizes_the_program() -> anyhow::Result<()> {
     Ok(())
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn the_git_panel_is_tall_enough_for_lazygit() -> anyhow::Result<()> {
+    let mut ph = Ph::new(AppBuilder::new(), 120, 40).await;
+    ph.keys("<F3>").await;
+    let shell = ph.side(Side::Bottom).height;
+    ph.keys("<F2>").await;
+    assert_eq!(ph.side(Side::Bottom).height, 10);
+    ph.keys("<F3>").await;
+    assert_eq!(
+        ph.side(Side::Bottom).height,
+        shell,
+        "the others keep their size"
+    );
+    Ok(())
+}
+
+/// Zellij names the key without saying what Shift makes of it.
+#[tokio::test(flavor = "multi_thread")]
+async fn alt_shift_letters_are_capitals() -> anyhow::Result<()> {
+    let app = AppBuilder::new().with_input_text("#[o|]#ne\ntwo\n");
+    let mut ph = Ph::new(app, 120, 40).await;
+    let modifiers = Modifiers::SHIFT | Modifiers::ALT;
+    let key = KeyEvent::new(termina::event::KeyCode::Char('c'), modifiers);
+    ph.send.send(Ok(Event::Key(key))).unwrap();
+    ph.settle().await;
+    // A-C copies the selection to the line above; A-c would change without yanking.
+    assert_eq!(ph.text(), "one\ntwo\n");
+    assert_eq!(ph.editor().mode(), Mode::Normal);
+    Ok(())
+}
+
 /// Ask ph something as the chat's tools do.
 async fn ask(ph: &mut Ph, socket: &str, request: serde_json::Value) -> (bool, String) {
     let mut stream = UnixStream::connect(socket).unwrap();
