@@ -156,7 +156,10 @@ impl Ph {
             app: app.build().unwrap(),
             send,
             events: UnboundedReceiverStream::new(events),
+            project: tempfile::tempdir().unwrap(),
         };
+        let root = ph.project.path().canonicalize().unwrap();
+        ph.frame().set_root(&root);
         ph.size(w, h).await;
         ph
     }

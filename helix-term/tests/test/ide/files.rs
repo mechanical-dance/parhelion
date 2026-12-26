@@ -1,0 +1,550 @@
+//! The file tree, on a project made for each test.
+
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    time::{Duration, Instant},
+};
+
+use super::*;
+
+/// A ph on a project with these files, with the tree showing and focused.
+async fn project(files: &[&str]) -> (Ph, PathBuf) {
+    let mut ph = Ph::new(AppBuilder::new(), 120, 30).await;
+    let root = ph.project.path().canonicalize().unwrap();
+    for file in files {
+        let path = root.join(file);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        if file.ends_with('/') {
+            fs::create_dir_all(path).unwrap();
+        } else {
+            fs::write(path, format!("{file}\n")).unwrap();
+        }
+    }
+    ph.keys("<F1>").await;
+    (ph, root)
+}
+
+impl Ph {
+    /// The tree's rows, without what is around the names.
+    fn rows(&mut self) -> Vec<String> {
+        let r = self.side(Side::Left);
+        let screen = self.screen();
+        let rows = screen.iter().take(r.bottom() as usize).skip(1);
+        rows.map(|row| {
+            let row: String = row.chars().take(r.width as usize).collect();
+            row.trim_end()
+                .replace(['\u{e613}', '\u{f07c}', '\u{e68b}', '\u{f15b}'], "·")
+        })
+        .filter(|row| !row.is_empty())
+        .collect()
+    }
+
+    /// The name on the chosen row: the one with its own background, focused or not.
+    #[track_caller]
+    fn chosen(&mut self) -> String {
+        let r = self.side(Side::Left);
+        let buffer = self.app.parts().1.buffer();
+        let back = |y: u16| buffer[(r.x + 1, y)].bg;
+        // The line beside the panel is on the common background.
+        let plain = buffer[(r.right(), r.y + 1)].bg;
+        let y = (r.y + 1..r.bottom()).find(|&y| back(y) != plain);
+        let y = y.expect("a row is chosen");
+        let row: String = (r.x..r.right())
+            .map(|x| buffer[(x, y)].symbol.as_str())
+            .collect();
+        let name = row
+            .split(['\u{e613}', '\u{f07c}', '\u{e68b}', '\u{f15b}'])
+            .nth(1);
+        let name = name.unwrap_or_default().split_whitespace().next();
+        name.unwrap_or_default().to_string()
+    }
+
+    /// Wait for something that happens in the background.
+    async fn wait_until(&mut self, what: &str, done: impl Fn(&mut Ph) -> bool) {
+        let start = Instant::now();
+        while !done(self) {
+            assert!(
+                start.elapsed() < Duration::from_secs(10),
+                "waited for {what}:\n{}",
+                self.screen().join("\n")
+            );
+            tokio::time::sleep(Duration::from_millis(20)).await;
+            self.keys("<F12>").await;
+        }
+    }
+
+    fn path(&self) -> PathBuf {
+        doc!(self.app.editor)
+            .path()
+            .map(Path::to_path_buf)
+            .unwrap_or_default()
+    }
+
+    fn status(&self) -> String {
+        let status = self.app.editor.status_msg.as_ref();
+        status.map_or(String::new(), |(s, _)| s.to_string())
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn folders_open_and_fold() -> anyhow::Result<()> {
+    let (mut ph, root) = project(&["src/ide/a.rs", "src/b.rs", "Cargo.toml", "tools/s.py"]).await;
+    assert_eq!(
+        ph.rows(),
+        ["▎▸ · src", " ▸ · tools", "   · Cargo.toml"],
+        "folders first, all shut"
+    );
+    for open in ["<ret>", "o", "<tab>", "l"] {
+        ph.keys(open).await;
+        assert_eq!(ph.rows()[1], "   ▸ · ide", "{open} opens");
+        ph.keys("<tab>").await;
+        assert_eq!(ph.rows().len(), 3, "and folds again");
+    }
+    // Right goes further in, left goes back out.
+    ph.keys("llll").await;
+    assert_eq!(ph.chosen(), "a.rs");
+    ph.keys("h").await;
+    assert_eq!(ph.chosen(), "ide");
+    ph.keys("hh").await;
+    assert_eq!(ph.chosen(), "src", "left folds, then goes up");
+    ph.keys("h").await;
+    assert_eq!(ph.rows().len(), 3);
+
+    ph.keys("E").await;
+    assert_eq!(ph.rows().len(), 6, "one level");
+    ph.keys("E").await;
+    assert_eq!(ph.rows().len(), 7, "then the next");
+    ph.keys("Gk").await;
+    ph.keys("F").await;
+    assert_eq!(ph.rows().len(), 3);
+    ph.keys("G").await;
+    assert_eq!(ph.chosen(), "Cargo.toml");
+    ph.keys("g").await;
+    assert_eq!(ph.chosen(), "src");
+    ph.keys("jjk<down><up><down>").await;
+    assert_eq!(ph.chosen(), "Cargo.toml");
+
+    // Opening a file goes to the editor.
+    ph.keys("<ret>").await;
+    assert_eq!(ph.focused(), None);
+    assert_eq!(ph.path(), root.join("Cargo.toml"));
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn it_follows_the_open_file() -> anyhow::Result<()> {
+    let (mut ph, root) = project(&["a/b/deep.rs", "top.rs", ".env"]).await;
+    let open = |path: &Path| format!("<esc>:open {}<ret>", path.display());
+    ph.keys(&open(&root.join("a/b/deep.rs"))).await;
+    assert_eq!(ph.chosen(), "deep.rs");
+    assert!(ph.shows("▾ \u{f07c} a"), "the folders above are open");
+    ph.keys(&open(&root.join("top.rs"))).await;
+    assert_eq!(ph.chosen(), "top.rs");
+    // Hidden by the rules, but it is the file in front of us.
+    ph.keys(&open(&root.join(".env"))).await;
+    assert_eq!(ph.chosen(), ".env");
+    ph.keys(&open(&root.join("top.rs"))).await;
+    assert!(!ph.rows().iter().any(|r| r.contains(".env")));
+    // Browsing doesn't move the tree back.
+    ph.keys("<F1>g").await;
+    assert_eq!(ph.chosen(), "a");
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn new_files_and_folders() -> anyhow::Result<()> {
+    let (mut ph, root) = project(&["src/a.rs"]).await;
+    ph.keys("nfdir/new.rs<ret>").await;
+    assert!(root.join("src/dir/new.rs").is_file(), "{}", ph.status());
+    assert_eq!(ph.path(), root.join("src/dir/new.rs"));
+    assert_eq!(ph.focused(), None, "ready to write");
+    assert_eq!(ph.chosen(), "new.rs");
+
+    ph.keys("<F1>g").await;
+    ph.keys("nd").await;
+    assert!(ph.shows("New folder in src/:"), "{:?}", ph.screen());
+    ph.keys("more<ret>").await;
+    assert!(root.join("src/more").is_dir());
+    assert_eq!((ph.focused(), ph.chosen()), (Some("files"), "more".into()));
+
+    // Never over something that is there; esc leaves it alone.
+    ph.keys("g").await;
+    ph.keys("nfa.rs<ret>").await;
+    assert!(ph.status().contains("Already exists"), "{}", ph.status());
+    assert_eq!(fs::read_to_string(root.join("src/a.rs"))?, "src/a.rs\n");
+    ph.keys("nfgone<esc>").await;
+    ph.keys("nx").await;
+    assert!(!root.join("src/gone").exists());
+    assert_eq!(ph.focused(), Some("files"));
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn renaming_keeps_the_buffer() -> anyhow::Result<()> {
+    let (mut ph, root) = project(&["old/a.rs", "old/b.rs", "taken.rs"]).await;
+    ph.keys("lj<ret>").await;
+    assert_eq!(ph.path(), root.join("old/a.rs"));
+    ph.keys("iunsaved <esc><F1>").await;
+    ph.keys("rmain.rs<ret>").await;
+    assert_eq!(ph.path(), root.join("old/main.rs"));
+    assert!(ph.text().starts_with("unsaved "), "{}", ph.text());
+    assert!(root.join("old/main.rs").is_file() && !root.join("old/a.rs").exists());
+    assert_eq!(
+        (ph.focused(), ph.chosen()),
+        (Some("files"), "main.rs".into())
+    );
+
+    // A folder takes its open files with it.
+    ph.keys("g").await;
+    ph.keys("rnew/place<ret>").await;
+    assert_eq!(ph.path(), root.join("new/place/main.rs"));
+    assert!(root.join("new/place/b.rs").is_file());
+    assert_eq!(ph.chosen(), "place");
+    assert!(
+        ph.rows().iter().any(|r| r.contains("main.rs")),
+        "still open"
+    );
+    assert_eq!(ph.editor().documents().count(), 1);
+
+    // Not onto another file.
+    ph.keys("Gr").await;
+    ph.keys("new<ret>").await;
+    assert!(ph.status().contains("taken"), "{}", ph.status());
+    assert!(root.join("taken.rs").is_file());
+    // Only the case.
+    ph.keys("rTaken.rs<ret>").await;
+    assert_eq!(ph.chosen(), "Taken.rs", "{}", ph.status());
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn nothing_outside_the_project_is_touched_by_a_slip() -> anyhow::Result<()> {
+    let away = tempfile::tempdir()?;
+    let away = away.path().canonicalize()?;
+    fs::write(away.join("theirs"), "theirs\n")?;
+    let (mut ph, root) = project(&["sub/a", "b"]).await;
+    for name in [
+        format!("{}/new", away.display()),
+        "../new".into(),
+        "../../new".into(),
+    ] {
+        // `b` is in the project's folder.
+        ph.keys("G").await;
+        ph.keys(&format!("nf{name}<ret>")).await;
+        assert!(ph.status().contains("Outside the project"), "{name}");
+        ph.keys(&format!("r{name}<ret>")).await;
+        assert!(ph.status().contains("Outside the project"), "{name}");
+    }
+    assert!(root.join("b").is_file());
+    assert!(!away.join("new").exists() && !root.with_file_name("new").exists());
+    // Up and still inside is meant.
+    ph.keys("gl").await;
+    ph.keys("j").await;
+    assert_eq!(ph.chosen(), "a");
+    ph.keys("r../a<ret>").await;
+    assert!(root.join("a").is_file(), "{}", ph.status());
+
+    // A link: itself it can go, and what is behind it is said to be elsewhere.
+    std::os::unix::fs::symlink(&away, root.join("link"))?;
+    ph.keys("R").await;
+    let (x, y) = ph.find("link");
+    ph.click(LEFT, x, y).await;
+    ph.keys("d").await;
+    assert!(ph.shows("Move link to the Trash? y/n:"));
+    ph.keys("<esc>j").await;
+    assert_eq!(ph.chosen(), "theirs");
+    ph.keys("d").await;
+    assert!(ph.shows("Move link/theirs to the Trash? (outside the project: "));
+    ph.keys("<esc>").await;
+    assert_eq!(fs::read_to_string(away.join("theirs"))?, "theirs\n");
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn odd_names_are_only_names() -> anyhow::Result<()> {
+    let odd = [
+        "-rf",
+        "$(touch x)",
+        "it's \"q\"",
+        "日本 語",
+        "new\nline\x1b[31m",
+        "%sh{ls}",
+    ];
+    let bin = fake_trash();
+    let (mut ph, root) = project(&odd).await;
+    assert_eq!(ph.rows().len(), odd.len(), "{:?}", ph.rows());
+    for row in 0..odd.len() {
+        ph.keys("g").await;
+        ph.keys(&"j".repeat(row)).await;
+        ph.keys("rx-<ret>").await;
+        assert!(root.join("x-").is_file(), "{}", ph.status());
+        let gone: Vec<_> = odd.iter().filter(|n| !root.join(n).exists()).collect();
+        assert_eq!(gone.len(), 1, "{gone:?}");
+        fs::rename(root.join("x-"), root.join(gone[0]))?;
+        ph.keys("R").await;
+        // The status line still says "Renamed to x-".
+        ph.wait_until("the old name", |ph| {
+            ph.rows().len() == odd.len() && ph.rows().iter().all(|row| !row.contains("x-"))
+        })
+        .await;
+    }
+    fs::write(root.join("bystander"), "")?;
+    ph.keys("R").await;
+    let left = |root: &Path| fs::read_dir(root).unwrap().count();
+    for n in (0..odd.len() + 1).rev() {
+        ph.keys("gdy<ret>").await;
+        ph.wait_until("it to go", |ph| left(&root) == n && ph.rows().len() == n)
+            .await;
+    }
+    for name in odd {
+        assert!(bin.join(format!("{name}.gone")).is_file(), "{name:?}");
+    }
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn deleting_an_open_file_keeps_its_unsaved_text() -> anyhow::Result<()> {
+    let bin = fake_trash();
+    let (mut ph, root) = project(&["kept-text"]).await;
+    ph.keys("<ret>iunsaved <esc><F1>").await;
+    ph.keys("dy<ret>").await;
+    ph.wait_until("it to go", |_| !root.join("kept-text").exists())
+        .await;
+    assert!(ph.text().starts_with("unsaved "), "{}", ph.text());
+    assert_eq!(
+        fs::read_to_string(bin.join("kept-text.gone"))?,
+        "kept-text\n"
+    );
+    Ok(())
+}
+
+/// A stand-in for `trash` that moves things into the folder beside it.
+fn fake_trash() -> &'static Path {
+    use std::os::unix::fs::PermissionsExt;
+    static BIN: std::sync::OnceLock<tempfile::TempDir> = std::sync::OnceLock::new();
+    let dir = BIN.get_or_init(|| {
+        let dir = tempfile::tempdir().unwrap();
+        let program = dir.path().join("trash");
+        let script = "#!/bin/sh\nmv \"$1\" \"$(dirname \"$0\")/$(basename \"$1\").gone\"\n";
+        fs::write(&program, script).unwrap();
+        fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+        helix_term::ide::files::use_trash(program);
+        dir
+    });
+    dir.path()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn delete_asks_and_uses_the_trash() -> anyhow::Result<()> {
+    let bin = fake_trash();
+    let (mut ph, root) = project(&["dir-to-go/x", "file-to-go"]).await;
+    ph.keys("d").await;
+    assert!(
+        ph.shows("Move dir-to-go/ and everything in it to the Trash? y/n:"),
+        "{:?}",
+        ph.screen()
+    );
+    for no in ["<ret>", "n<ret>", "<esc>"] {
+        ph.keys(no).await;
+        assert!(root.join("dir-to-go/x").is_file(), "{no}");
+        ph.keys("d").await;
+    }
+    ph.keys("y<ret>").await;
+    ph.wait_until("the folder to go", |ph| ph.rows().len() == 1)
+        .await;
+    assert!(!root.join("dir-to-go").exists());
+    assert!(bin.join("dir-to-go.gone/x").is_file(), "not destroyed");
+    assert_eq!(ph.status(), "Moved to the Trash: dir-to-go");
+    assert_eq!(ph.focused(), Some("files"));
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_menu_opens_by_key_and_by_right_click() -> anyhow::Result<()> {
+    let (mut ph, root) = project(&["sub/in.rs", "one.rs"]).await;
+    ph.keys("O").await;
+    for item in [
+        "New file",
+        "New folder",
+        "Rename",
+        "Delete",
+        "Copy path",
+        "Reveal in Finder",
+    ] {
+        assert!(ph.shows(item), "{item}: {:?}", ph.screen());
+    }
+    ph.keys("<esc>").await;
+    assert!(!ph.shows("Reveal in Finder"));
+    assert_eq!(ph.focused(), Some("files"));
+
+    // A right click chooses the row it is on.
+    let (x, y) = ph.find("one.rs");
+    ph.click(RIGHT, x, y).await;
+    assert_eq!(ph.chosen(), "one.rs");
+    let (x, y) = ph.find("Open in a split");
+    ph.click(LEFT, x, y).await;
+    assert_eq!(ph.editor().tree.views().count(), 2);
+    assert_eq!(ph.path(), root.join("one.rs"));
+    assert_eq!(ph.focused(), None);
+
+    // Below the last row is the project itself; an item can ask a question.
+    let r = ph.side(Side::Left);
+    ph.click(RIGHT, r.x + 2, r.bottom() - 3).await;
+    assert!(!ph.shows("Rename"));
+    let (x, y) = ph.find("New folder");
+    ph.click(LEFT, x, y).await;
+    ph.keys("made<ret>").await;
+    assert!(root.join("made").is_dir());
+
+    let (x, y) = ph.find("sub");
+    ph.click(RIGHT, x, y).await;
+    let (x, y) = ph.find("Copy full path");
+    ph.click(LEFT, x, y).await;
+    assert_eq!(
+        ph.status(),
+        format!("Copied {}", root.join("sub").display())
+    );
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_click_opens_and_the_wheel_scrolls() -> anyhow::Result<()> {
+    let names: Vec<String> = (0..60).map(|i| format!("f{i:02}")).collect();
+    let mut files: Vec<&str> = names.iter().map(String::as_str).collect();
+    files.push("dir/inside");
+    let (mut ph, root) = project(&files).await;
+
+    let (x, y) = ph.find("dir");
+    ph.click(LEFT, x, y).await;
+    assert!(ph.shows("inside"));
+    assert_eq!(ph.focused(), Some("files"));
+    ph.click(LEFT, x, y).await;
+    assert!(!ph.shows("inside"));
+
+    ph.mouse(Kind::ScrollDown, x, y).await;
+    assert!(!ph.shows("dir") && ph.shows("f02"));
+    ph.mouse(Kind::ScrollUp, x, y).await;
+    assert!(ph.shows("dir"));
+    ph.keys("G").await;
+    assert_eq!(ph.chosen(), "f59", "the selection stays in sight");
+    ph.keys("<pageup>").await;
+    assert!(ph.chosen() < "f40".to_string());
+
+    ph.keys("g").await;
+    let (x, y) = ph.find("f07");
+    ph.click(LEFT, x, y).await;
+    assert_eq!((ph.focused(), ph.path()), (None, root.join("f07")));
+    Ok(())
+}
+
+fn git(root: &Path, args: &[&str]) {
+    let ok = std::process::Command::new("git")
+        .args(["-c", "user.name=t", "-c", "user.email=t@t"])
+        .args(["-c", "commit.gpgsign=false"])
+        .args(args)
+        .current_dir(root)
+        .output()
+        .unwrap()
+        .status
+        .success();
+    assert!(ok, "git {args:?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn git_letters_and_changes_from_outside() -> anyhow::Result<()> {
+    let mut ph = Ph::new(AppBuilder::new(), 120, 30).await;
+    let root = ph.project.path().canonicalize()?;
+    git(&root, &["init", "-q"]);
+    fs::write(root.join("kept.rs"), "1")?;
+    fs::write(root.join("same.rs"), "1")?;
+    git(&root, &["add", "."]);
+    git(&root, &["commit", "-qm", "one"]);
+    fs::write(root.join("kept.rs"), "2")?;
+    ph.keys("<F1>").await;
+
+    let letter = |ph: &mut Ph, name: &str| {
+        let row = ph.rows().into_iter().find(|r| r.contains(name));
+        row.and_then(|r| r.split(name).nth(1).map(|s| s.trim().to_string()))
+    };
+    ph.wait_until("the letter", |ph| letter(ph, "kept.rs") == Some("M".into()))
+        .await;
+    assert_eq!(letter(&mut ph, "same.rs"), Some(String::new()));
+
+    // Made and committed somewhere else: seen once the keys go quiet.
+    fs::write(root.join("fresh.rs"), "")?;
+    ph.wait_until("the new file", |ph| {
+        letter(ph, "fresh.rs") == Some("A".into())
+    })
+    .await;
+    git(&root, &["commit", "-qam", "two"]);
+    ph.wait_until("the commit", |ph| {
+        letter(ph, "kept.rs") == Some(String::new())
+    })
+    .await;
+    fs::remove_file(root.join("fresh.rs"))?;
+    ph.keys("R").await;
+    assert_eq!(letter(&mut ph, "fresh.rs"), None);
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn space_and_the_keys_from_elsewhere_work_from_the_tree() -> anyhow::Result<()> {
+    let (mut ph, _) = project(&["a", "b"]).await;
+    ph.keys("j ").await;
+    assert!(ph.shows("any command"));
+    ph.keys("<esc>").await;
+    assert_eq!((ph.focused(), ph.chosen()), (Some("files"), "b".into()));
+    assert!(ph.shows("enter open  ←→ fold  O actions  esc back  F1 close"));
+    ph.keys("<esc>").await;
+    assert_eq!(ph.focused(), None);
+    assert_eq!(ph.rows().len(), 2, "it stays open");
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_with_an_error_has_a_dot() -> anyhow::Result<()> {
+    use helix_core::diagnostic::{DiagnosticProvider, LanguageServerId};
+    use helix_lsp::lsp;
+
+    let (mut ph, root) = project(&["bad.rs", "fine.rs"]).await;
+    let said = |name: &str, severity| {
+        let diagnostic = lsp::Diagnostic {
+            severity: Some(severity),
+            ..Default::default()
+        };
+        let by = DiagnosticProvider::Lsp {
+            server_id: LanguageServerId::default(),
+            identifier: None,
+        };
+        (
+            helix_core::Uri::from(root.join(name)),
+            vec![(diagnostic, by)],
+        )
+    };
+    let all = &mut ph.app.editor.diagnostics;
+    all.extend([
+        said("bad.rs", lsp::DiagnosticSeverity::ERROR),
+        said("fine.rs", lsp::DiagnosticSeverity::WARNING),
+    ]);
+    ph.keys("<F12>").await;
+    let rows = ph.rows();
+    assert!(rows[0].ends_with('●'), "{rows:?}");
+    assert!(!rows[1].contains('●'), "{rows:?}");
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_click_while_typing_ends_the_typing() -> anyhow::Result<()> {
+    let (mut ph, root) = project(&["one.rs"]).await;
+    ph.keys("<esc>ityped ").await;
+    let (x, y) = ph.find("one.rs");
+    ph.click(LEFT, x, y).await;
+    assert_eq!(ph.path(), root.join("one.rs"));
+    assert_eq!(ph.editor().mode(), Mode::Normal);
+    ph.keys(":bp<ret>").await;
+    assert_eq!(ph.text().trim_end(), "typed", "nothing was lost");
+    ph.keys("u").await;
+    assert_eq!(ph.text().trim_end(), "", "and it can be undone");
+    Ok(())
+}

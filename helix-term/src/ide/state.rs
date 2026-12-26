@@ -114,6 +114,18 @@ impl Frame {
         };
     }
 
+    /// Start a project: with nothing remembered about it, the files show and have focus.
+    /// False when ph wasn't started for a project.
+    pub fn start_project(&mut self) -> bool {
+        let Some(project) = &self.memory.project else {
+            return false;
+        };
+        if project.now.is_none() {
+            self.toggle("files");
+        }
+        true
+    }
+
     /// Open the project's files again. True when there were any.
     pub fn reopen_files(&self, editor: &mut Editor) -> bool {
         let Some(project) = self.memory.project.as_ref().and_then(|p| p.now.as_ref()) else {
@@ -288,6 +300,32 @@ mod tests {
             assert_eq!(f.sizes(), [31, 52, 13]);
             assert!(f.open_ids().is_empty());
         }
+    }
+
+    #[test]
+    fn a_new_project_starts_in_the_tree() {
+        let dir = tempfile::tempdir().unwrap();
+        let start = |project: Option<&Path>| {
+            let mut f = Frame::default();
+            f.set_screen(helix_view::graphics::Rect::new(0, 0, 170, 48));
+            f.remember_in(dir.path().into(), project);
+            let started = f.start_project();
+            (started, f.open_ids(), f.focused_id())
+        };
+        let here = Path::new("/some/project");
+        assert_eq!(
+            start(Some(here)),
+            (true, vec!["files".to_string()], Some("files"))
+        );
+        // A single file is not a project.
+        assert_eq!(start(None), (false, Vec::new(), None));
+
+        // What was remembered wins, even if it is nothing.
+        let mut f = Frame::default();
+        f.remember_in(dir.path().into(), Some(here));
+        f.memory.project.as_mut().unwrap().now = Some(Project::default());
+        drop(f);
+        assert_eq!(start(Some(here)), (true, Vec::new(), None));
     }
 
     #[test]

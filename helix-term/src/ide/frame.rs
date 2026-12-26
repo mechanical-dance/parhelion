@@ -215,6 +215,22 @@ impl Frame {
         self.shown(side).is_some()
     }
 
+    /// Let the panels on screen look at the outside world.
+    pub(super) fn idle(&mut self, cx: &mut crate::compositor::Context) {
+        for side in Side::ALL {
+            if let Some(i) = self.shown(side) {
+                self.panels[i].idle(cx);
+            }
+        }
+    }
+
+    /// The project's folder, for tests: ph itself finds it from the working directory.
+    pub fn set_root(&mut self, root: &std::path::Path) {
+        for panel in &mut self.panels {
+            panel.set_root(root);
+        }
+    }
+
     /// Move focus through what is open, in screen order: left, editor, right, bottom.
     pub fn step(&mut self, back: bool) {
         let mut all = vec![

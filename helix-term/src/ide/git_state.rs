@@ -98,7 +98,7 @@ fn parse(out: &str) -> Status {
     s
 }
 
-fn git(dir: &Path, args: &[&str]) -> Option<String> {
+pub(super) fn git(dir: &Path, args: &[&str]) -> Option<String> {
     let out = Command::new("git")
         .arg("-C")
         .arg(dir)
@@ -161,7 +161,7 @@ fn fingerprint(files: &[PathBuf]) -> Vec<Option<(SystemTime, u64)>> {
 }
 
 /// A repository that isn't trusted may not make git run its filter programs.
-fn has_own_filters(dir: &Path) -> bool {
+pub(super) fn has_own_filters(dir: &Path) -> bool {
     let all = git(
         dir,
         &["config", "--show-scope", "--get-regexp", r"^filter\."],
