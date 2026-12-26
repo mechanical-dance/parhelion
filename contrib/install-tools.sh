@@ -3,9 +3,10 @@
 # rerunning is safe, since anything already on the PATH is left alone.
 #
 #   install-tools.sh tools    language servers, linters and the debugger (no questions)
-#   install-tools.sh panels   lazygit and omp for the Git and AI Chat panels (asks first)
+#   install-tools.sh panels   lazygit and omp for the Git and AI Chat panels (no questions)
 #
 # DRY_RUN=1 prints the install commands instead of running them.
+# PANELS=no makes install-tools.sh panels only report what is missing.
 
 set -u
 cd "$HOME" || exit 1 # so rustup installs into your default toolchain, not this repo's
@@ -154,49 +155,124 @@ tools() {
 	fi
 }
 
+# Downloads lazygit from its GitHub releases when Homebrew is not available:
+# the official tarball for this OS and architecture, verified against the
+# release's checksums.txt, unpacked into ~/.local/bin.
+install_lazygit() {
+	say_run() { printf 'run    %s\n' "$*"; }
+
+	case "$(uname -s)" in
+	Darwin) os=darwin ;;
+	Linux) os=linux ;;
+	*) skip "lazygit: unsupported OS; install from https://github.com/jesseduffield/lazygit/releases"; return ;;
+	esac
+	case "$(uname -m)" in
+	arm64 | aarch64) arch=arm64 ;;
+	x86_64 | amd64) arch=x86_64 ;;
+	*) skip "lazygit: unsupported architecture; install from https://github.com/jesseduffield/lazygit/releases"; return ;;
+	esac
+
+	have curl || { skip "lazygit: curl not found; install from https://github.com/jesseduffield/lazygit/releases"; return; }
+	have tar || { skip "lazygit: tar not found; install from https://github.com/jesseduffield/lazygit/releases"; return; }
+	if have shasum; then
+		cksum="shasum -a 256 -c"
+	elif have sha256sum; then
+		cksum="sha256sum -c"
+	else
+		skip "lazygit: no shasum or sha256sum found to verify the download; install from https://github.com/jesseduffield/lazygit/releases"
+		return
+	fi
+
+	if [ -n "${DRY_RUN:-}" ]; then
+		echo "would run: download lazygit for $os/$arch from https://github.com/jesseduffield/lazygit/releases/latest, verify its checksum, and install it into $LOCAL_BIN"
+		return
+	fi
+
+	tmp=$(mktemp -d 2>/dev/null) || { skip "lazygit: could not create a temp dir; install from https://github.com/jesseduffield/lazygit/releases"; return; }
+
+	say_run "curl -fsSL https://api.github.com/repos/jesseduffield/lazygit/releases/latest"
+	version=$(curl -fsSL https://api.github.com/repos/jesseduffield/lazygit/releases/latest |
+		grep -m1 '"tag_name"' | sed -E 's/.*"v?([^"]+)".*/\1/')
+	if [ -z "$version" ]; then
+		skip "lazygit: could not find the latest release; install from https://github.com/jesseduffield/lazygit/releases"
+		rm -rf "$tmp"
+		return
+	fi
+
+	asset="lazygit_${version}_${os}_${arch}.tar.gz"
+	base="https://github.com/jesseduffield/lazygit/releases/download/v${version}"
+
+	say_run "curl -fsSL -o $asset $base/$asset"
+	if ! curl -fsSL -o "$tmp/$asset" "$base/$asset"; then
+		skip "lazygit: download of $asset failed; get it from https://github.com/jesseduffield/lazygit/releases"
+		rm -rf "$tmp"
+		return
+	fi
+	say_run "curl -fsSL -o checksums.txt $base/checksums.txt"
+	if ! curl -fsSL -o "$tmp/checksums.txt" "$base/checksums.txt"; then
+		skip "lazygit: download of checksums.txt failed; get it from https://github.com/jesseduffield/lazygit/releases"
+		rm -rf "$tmp"
+		return
+	fi
+	say_run "$cksum (against checksums.txt)"
+	if ! (cd "$tmp" && grep " $asset\$" checksums.txt | $cksum >/dev/null); then
+		skip "lazygit: checksum did not match for $asset; not installed. Get it from https://github.com/jesseduffield/lazygit/releases"
+		rm -rf "$tmp"
+		return
+	fi
+
+	say_run "tar -xzf $asset"
+	if ! tar -xzf "$tmp/$asset" -C "$tmp"; then
+		skip "lazygit: could not extract $asset; get it from https://github.com/jesseduffield/lazygit/releases"
+		rm -rf "$tmp"
+		return
+	fi
+
+	say_run "install $tmp/lazygit -> $LOCAL_BIN/lazygit"
+	if mkdir -p "$LOCAL_BIN" && mv "$tmp/lazygit" "$LOCAL_BIN/lazygit" && chmod +x "$LOCAL_BIN/lazygit"; then
+		echo "installed lazygit -> $LOCAL_BIN/lazygit"
+	else
+		skip "lazygit: could not install it into $LOCAL_BIN; get it from https://github.com/jesseduffield/lazygit/releases"
+	fi
+	rm -rf "$tmp"
+}
+
+# lazygit and omp, for the Git and AI Chat panels. Installs whichever is
+# missing; PANELS=no only reports what is missing.
 panels() {
-	need=""
-	have lazygit || need="$need lazygit"
-	have omp || need="$need omp"
-	if [ -z "$need" ]; then
-		ok "lazygit and omp"
-		return
+	if have lazygit; then
+		ok lazygit
+	elif [ "${PANELS:-}" = no ]; then
+		echo "lazygit is not installed, for the Git panel (F2): https://github.com/jesseduffield/lazygit"
+	elif have brew; then
+		run brew install lazygit || skip "lazygit: 'brew install lazygit' failed"
+	else
+		install_lazygit
 	fi
 
-	echo
-	echo "Two panels run programs that are not installed:"
-	case "$need" in *lazygit*) echo "  lazygit, for the Git panel (F2): https://github.com/jesseduffield/lazygit" ;; esac
-	case "$need" in *omp*) echo "  omp, for the AI Chat panel (F5): https://omp.sh" ;; esac
-	echo "Everything else works without them."
-
-	if ! { true </dev/tty; } 2>/dev/null; then
-		echo "Run make panels in a terminal to install them."
-		return
+	if have omp; then
+		ok omp
+	elif [ "${PANELS:-}" = no ]; then
+		echo "omp is not installed, for the AI Chat panel (F5): https://omp.sh"
+	else
+		run sh -c 'curl -fsSL https://omp.sh/install | sh'
+		# A failed download still ends well here, so look for what it should have installed.
+		[ -n "${DRY_RUN:-}" ] || have omp || [ -x "$LOCAL_BIN/omp" ] || skip "omp: its installer failed; see https://omp.sh"
 	fi
 
-	echo
-	echo "This would run:"
-	case "$need" in *lazygit*)
-		if have brew; then
-			echo "  brew install lazygit"
-		else
-			echo "  (lazygit: no Homebrew here; install it from the link above)"
-		fi
-		;;
-	esac
-	case "$need" in *omp*) echo "  curl -fsSL https://omp.sh/install | sh    (omp's own installer, into ~/.local/bin)" ;; esac
-	printf 'Install them now? [y/N] '
-	read -r answer </dev/tty || answer=""
-	case "$answer" in
-	[yY]*) ;;
-	*)
-		echo "Skipped. Run make panels any time to be asked again."
-		return
-		;;
+	if [ "${PANELS:-}" = no ] && { ! have lazygit || ! have omp; }; then
+		echo "make panels installs them."
+	fi
+
+	case ":$PATH:" in
+	*":$LOCAL_BIN:"*) ;;
+	*) [ -d "$LOCAL_BIN" ] && skip "$LOCAL_BIN is not on your PATH, so what is linked there is not found. Add it." ;;
 	esac
 
-	case "$need" in *lazygit*) have brew && { run brew install lazygit || echo "brew install lazygit failed"; } ;; esac
-	case "$need" in *omp*) run sh -c 'curl -fsSL https://omp.sh/install | sh' || echo "the omp installer failed" ;; esac
+	if [ -n "$skipped" ]; then
+		echo
+		echo "Not installed:$skipped"
+	fi
 }
 
 case "${1:-}" in
