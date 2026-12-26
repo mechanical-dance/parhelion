@@ -292,8 +292,6 @@ impl EditorView {
         }
         if let Some(side) = self.frame.side_at(x, y) {
             self.frame.set_focus(Some(side));
-            // Before the panel answers: the click may open a file and go back to the editor.
-            self.focus_moved(cx);
             self.frame.grab = Some(Grab::Panel(side));
             // Typing ends before the panel gets the click, which may take the editor elsewhere.
             self.focus_moved(cx);

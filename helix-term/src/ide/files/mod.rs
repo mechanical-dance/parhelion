@@ -57,6 +57,8 @@ struct Inbox {
     marks: Option<Arc<Marks>>,
     reading_marks: bool,
     marks_again: bool,
+    /// When Git's state was last read, and how long that took.
+    marks_read: Option<(Instant, Duration)>,
     /// Go to this row.
     reveal: Option<PathBuf>,
     /// A file or folder got another name.
@@ -179,7 +181,7 @@ impl Files {
             self.changed = true;
             let trust = editor.workspace_trust.query(&self.root, TrustQuery::Git);
             self.trusted = trust.is_trusted();
-            self.reread(PATIENCE);
+            self.reread(PATIENCE, true);
         }
         self.receive(editor);
 
@@ -227,7 +229,7 @@ impl Files {
             self.current = self.current.as_ref().map(renamed);
         }
         if changed {
-            self.reread(PATIENCE);
+            self.reread(PATIENCE, true);
         }
         if let Some(path) = reveal {
             self.reveal(path);
@@ -238,12 +240,16 @@ impl Files {
         self.folders.extend(fresh);
     }
 
-    /// Read the open folders and Git's state again.
-    fn reread(&mut self, wait: Duration) {
+    /// Read the open folders and Git's state again. Git may be slow, so unless something was
+    /// `asked` or done it rests in between for a good while longer than it took.
+    fn reread(&mut self, wait: Duration, asked: bool) {
         let mut dirs: Vec<PathBuf> = self.open.iter().filter(|d| d.is_dir()).cloned().collect();
         dirs.push(self.root.clone());
         self.read(dirs, wait);
-        self.read_marks();
+        let read = self.inbox.lock().unwrap().marks_read;
+        if asked || read.is_none_or(|(at, took)| at.elapsed() >= took * 50) {
+            self.read_marks();
+        }
         self.read_at = Some(Instant::now());
     }
 
@@ -277,19 +283,21 @@ impl Files {
         inbox.reading_marks = true;
         drop(inbox);
         let (shared, root, trusted) = (self.inbox.clone(), self.root.clone(), self.trusted);
-        let had = self.marks.clone();
+        let mut had = self.marks.clone();
         spawn(move || loop {
+            let start = Instant::now();
             let marks = read::marks(&root, trusted);
             let mut inbox = shared.lock().unwrap();
-            if std::mem::take(&mut inbox.marks_again) {
-                continue;
-            }
-            inbox.reading_marks = false;
+            inbox.marks_read = Some((Instant::now(), start.elapsed()));
             if marks != *had {
-                inbox.marks = Some(Arc::new(marks));
+                had = Arc::new(marks);
+                inbox.marks = Some(had.clone());
                 helix_event::request_redraw();
             }
-            break;
+            if !std::mem::take(&mut inbox.marks_again) {
+                inbox.reading_marks = false;
+                break;
+            }
         });
     }
 
@@ -436,6 +444,14 @@ impl Files {
         rest.to_string_lossy().into_owned()
     }
 
+    /// Said in a question about something that a link in the tree leads out of the project to.
+    fn outside(&self, path: &Path) -> String {
+        match real(path).filter(|at| !at.starts_with(real(&self.root).unwrap_or_default())) {
+            Some(at) => format!(" (outside the project: {})", at.display()),
+            None => String::new(),
+        }
+    }
+
     /// Where something new goes when `on` is selected.
     fn folder_for(&self, on: Option<&Path>) -> PathBuf {
         match on {
@@ -470,14 +486,19 @@ impl Files {
         let question = if base == self.root {
             format!("New {kind}: ")
         } else {
-            format!("New {kind} in {}/: ", self.shown(&base))
+            let outside = self.outside(&base.join("new"));
+            format!("New {kind} in {}/{outside}: ", self.shown(&base))
         };
+        let root = self.root.clone();
         self.ask(question, move |cx, name, inbox| {
             if name.is_empty() {
                 return;
             }
             let folder = folder || name.ends_with('/');
-            let path = helix_stdx::path::normalize(base.join(name));
+            let Some(path) = within(&root, &base, name) else {
+                cx.editor.set_error(format!("Outside the project: {name}"));
+                return;
+            };
             if path.symlink_metadata().is_ok() {
                 cx.editor.set_error(format!("Already exists: {name}"));
                 return;
@@ -500,10 +521,18 @@ impl Files {
     fn rename(&self, on: Option<PathBuf>) -> Reply {
         let Some(old) = on else { return Reply::Done };
         let name = Entry::new(old.clone()).name;
-        self.ask(format!("Rename {name} to: "), move |cx, name, inbox| {
+        let question = format!("Rename {name}{} to: ", self.outside(&old));
+        let root = self.root.clone();
+        self.ask(question, move |cx, name, inbox| {
             let Some(parent) = old.parent() else { return };
-            let new = helix_stdx::path::normalize(parent.join(name));
-            if name.is_empty() || new == old {
+            if name.is_empty() {
+                return;
+            }
+            let Some(new) = within(&root, parent, name) else {
+                cx.editor.set_error(format!("Outside the project: {name}"));
+                return;
+            };
+            if new == old {
                 return;
             }
             if let Err(err) = rename(cx.editor, &old, &new) {
@@ -528,7 +557,10 @@ impl Files {
             ""
         };
         self.ask(
-            format!("Move {shown}{more} to the Trash? y/n: "),
+            format!(
+                "Move {shown}{more} to the Trash?{} y/n: ",
+                self.outside(&path)
+            ),
             move |_, answer, inbox| {
                 if !answer.starts_with(['y', 'Y']) {
                     return;
@@ -627,7 +659,7 @@ impl Files {
             "refresh" => {
                 self.folders.clear();
                 self.changed = true;
-                self.reread(PATIENCE);
+                self.reread(PATIENCE, true);
             }
             _ => {}
         }
@@ -726,7 +758,7 @@ impl Panel for Files {
     fn draw(&mut self, area: Rect, focused: bool, p: &mut Paint, cx: &mut Context) {
         self.sync(cx.editor);
         if self.read_at.is_some_and(|at| at.elapsed() > STALE) {
-            self.reread(Duration::ZERO);
+            self.reread(Duration::ZERO, false);
             self.build();
         }
         if !focused {
@@ -861,13 +893,13 @@ impl Panel for Files {
 
     fn idle(&mut self, cx: &mut Context) {
         self.sync(cx.editor);
-        self.reread(Duration::ZERO);
+        self.reread(Duration::ZERO, false);
     }
 
-    fn files_changed(&mut self, _saved: bool) {
+    fn files_changed(&mut self, saved: bool) {
         // Nothing is read before the tree has been shown.
         if !self.root.as_os_str().is_empty() {
-            self.reread(Duration::ZERO);
+            self.reread(Duration::ZERO, saved);
         }
     }
 
@@ -898,6 +930,22 @@ fn trash(path: &Path) -> Result<(), String> {
     }
     let why = String::from_utf8_lossy(&out.stderr);
     Err(why.lines().next().unwrap_or("trash failed").to_string())
+}
+
+/// What `name` stands for in the folder `base`. None when that is outside the project, or the
+/// project itself: `/tmp/x` and `../../x` are more likely slips than meant.
+fn within(root: &Path, base: &Path, name: &str) -> Option<PathBuf> {
+    let path = helix_stdx::path::normalize(base.join(name));
+    (path.starts_with(root) && path != root).then_some(path)
+}
+
+/// Where something really is. A link itself is where its folder is.
+fn real(path: &Path) -> Option<PathBuf> {
+    let folder = path.parent()?.canonicalize().ok();
+    match folder {
+        Some(folder) => Some(folder.join(path.file_name()?)),
+        None => path.canonicalize().ok(),
+    }
 }
 
 /// Two names for one thing, as when only the case differs on a Mac.

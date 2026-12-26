@@ -218,6 +218,107 @@ async fn renaming_keeps_the_buffer() -> anyhow::Result<()> {
     Ok(())
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn nothing_outside_the_project_is_touched_by_a_slip() -> anyhow::Result<()> {
+    let away = tempfile::tempdir()?;
+    let away = away.path().canonicalize()?;
+    fs::write(away.join("theirs"), "theirs\n")?;
+    let (mut ph, root) = project(&["sub/a", "b"]).await;
+    for name in [
+        format!("{}/new", away.display()),
+        "../new".into(),
+        "../../new".into(),
+    ] {
+        // `b` is in the project's folder.
+        ph.keys("G").await;
+        ph.keys(&format!("nf{name}<ret>")).await;
+        assert!(ph.status().contains("Outside the project"), "{name}");
+        ph.keys(&format!("r{name}<ret>")).await;
+        assert!(ph.status().contains("Outside the project"), "{name}");
+    }
+    assert!(root.join("b").is_file());
+    assert!(!away.join("new").exists() && !root.with_file_name("new").exists());
+    // Up and still inside is meant.
+    ph.keys("gl").await;
+    ph.keys("j").await;
+    assert_eq!(ph.chosen(), "a");
+    ph.keys("r../a<ret>").await;
+    assert!(root.join("a").is_file(), "{}", ph.status());
+
+    // A link: itself it can go, and what is behind it is said to be elsewhere.
+    std::os::unix::fs::symlink(&away, root.join("link"))?;
+    ph.keys("R").await;
+    let (x, y) = ph.find("link");
+    ph.click(LEFT, x, y).await;
+    ph.keys("d").await;
+    assert!(ph.shows("Move link to the Trash? y/n:"));
+    ph.keys("<esc>j").await;
+    assert_eq!(ph.chosen(), "theirs");
+    ph.keys("d").await;
+    assert!(ph.shows("Move link/theirs to the Trash? (outside the project: "));
+    ph.keys("<esc>").await;
+    assert_eq!(fs::read_to_string(away.join("theirs"))?, "theirs\n");
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn odd_names_are_only_names() -> anyhow::Result<()> {
+    let odd = [
+        "-rf",
+        "$(touch x)",
+        "it's \"q\"",
+        "日本 語",
+        "new\nline\x1b[31m",
+        "%sh{ls}",
+    ];
+    let bin = fake_trash();
+    let (mut ph, root) = project(&odd).await;
+    assert_eq!(ph.rows().len(), odd.len(), "{:?}", ph.rows());
+    for row in 0..odd.len() {
+        ph.keys("g").await;
+        ph.keys(&"j".repeat(row)).await;
+        ph.keys("rx-<ret>").await;
+        assert!(root.join("x-").is_file(), "{}", ph.status());
+        let gone: Vec<_> = odd.iter().filter(|n| !root.join(n).exists()).collect();
+        assert_eq!(gone.len(), 1, "{gone:?}");
+        fs::rename(root.join("x-"), root.join(gone[0]))?;
+        ph.keys("R").await;
+        // The status line still says "Renamed to x-".
+        ph.wait_until("the old name", |ph| {
+            ph.rows().len() == odd.len() && ph.rows().iter().all(|row| !row.contains("x-"))
+        })
+        .await;
+    }
+    fs::write(root.join("bystander"), "")?;
+    ph.keys("R").await;
+    let left = |root: &Path| fs::read_dir(root).unwrap().count();
+    for n in (0..odd.len() + 1).rev() {
+        ph.keys("gdy<ret>").await;
+        ph.wait_until("it to go", |ph| left(&root) == n && ph.rows().len() == n)
+            .await;
+    }
+    for name in odd {
+        assert!(bin.join(format!("{name}.gone")).is_file(), "{name:?}");
+    }
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn deleting_an_open_file_keeps_its_unsaved_text() -> anyhow::Result<()> {
+    let bin = fake_trash();
+    let (mut ph, root) = project(&["kept-text"]).await;
+    ph.keys("<ret>iunsaved <esc><F1>").await;
+    ph.keys("dy<ret>").await;
+    ph.wait_until("it to go", |_| !root.join("kept-text").exists())
+        .await;
+    assert!(ph.text().starts_with("unsaved "), "{}", ph.text());
+    assert_eq!(
+        fs::read_to_string(bin.join("kept-text.gone"))?,
+        "kept-text\n"
+    );
+    Ok(())
+}
+
 /// A stand-in for `trash` that moves things into the folder beside it.
 fn fake_trash() -> &'static Path {
     use std::os::unix::fs::PermissionsExt;
