@@ -275,14 +275,10 @@ impl Drop for Frame {
     }
 }
 
-/// The theme used last. The first time, the one the old ph used last, else our own.
+/// The theme used last, else our own.
 pub fn last_theme(loader: &Loader) -> Option<Theme> {
-    let old = helix_loader::cache_dir()
-        .with_file_name("helix")
-        .join("last-theme");
-    [helix_loader::data_dir().join("last-theme"), old]
-        .iter()
-        .filter_map(|file| fs::read_to_string(file).ok())
+    fs::read_to_string(helix_loader::data_dir().join("last-theme"))
+        .into_iter()
         .chain([look::OURS.to_string()])
         .find_map(|name| look::load(loader, name.trim()))
 }
@@ -292,18 +288,30 @@ pub fn last_theme(loader: &Loader) -> Option<Theme> {
 const RUNNING: &str = "panel-focus";
 /// And Cmd+Shift+D only to one that has a file in here: elsewhere that key is Zellij's.
 const TERMINAL: &str = "terminal-focus";
+pub(super) const FLAGS: [&str; 2] = [RUNNING, TERMINAL];
 
-/// A file for Hammerspoon to look for, named after the Zellij pane.
-struct Flag(PathBuf);
+/// The folder ph shares with its Hammerspoon script.
+pub(super) fn shared_dir() -> PathBuf {
+    helix_loader::cache_dir().with_file_name("helix-ide")
+}
+
+/// Where this ph runs, for Hammerspoon to recognize: the Zellij pane, or else the terminal app
+/// and ph's process.
+pub(super) fn place() -> Option<String> {
+    if let Ok(pane) = std::env::var("ZELLIJ_PANE_ID") {
+        let session = std::env::var("ZELLIJ_SESSION_NAME").ok()?;
+        return Some(format!("{session}.terminal_{pane}"));
+    }
+    let app = std::env::var("__CFBundleIdentifier").ok()?;
+    Some(format!("{app}.{}", std::process::id()))
+}
+
+/// A file for Hammerspoon to look for, named after the place ph runs in.
+pub(super) struct Flag(PathBuf);
 
 impl Flag {
-    fn raise(folder: &str) -> Option<Self> {
-        let session = std::env::var("ZELLIJ_SESSION_NAME").ok()?;
-        let pane = std::env::var("ZELLIJ_PANE_ID").ok()?;
-        let file = helix_loader::cache_dir()
-            .with_file_name("helix-ide")
-            .join(folder)
-            .join(format!("{session}.terminal_{pane}"));
+    pub(super) fn raise(folder: &str) -> Option<Self> {
+        let file = shared_dir().join(folder).join(place()?);
         write(&file, "").ok()?;
         Some(Self(file))
     }

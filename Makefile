@@ -2,9 +2,11 @@
 #
 #   make            build ph, link the runtime, fetch and build the grammars,
 #                   install language servers, linters and the debugger, and
-#                   offer to install lazygit and omp
+#                   lazygit and omp
 #   make tools      only the language servers, linters and debugger
-#   make panels     only the lazygit and omp offer
+#   make panels     only lazygit and omp (skip with PANELS=no)
+#   make keys       on macOS: Parhelion's keys, with Hammerspoon. Asks first;
+#                   make offers it too (skip with KEYS=no)
 #   make update     pull this checkout, then the same as make
 #   make uninstall  remove ph and the runtime link
 #
@@ -20,11 +22,12 @@ BIN       := $(CARGO_HOME)/bin
 CONFIG    := $(or $(XDG_CONFIG_HOME),$(HOME)/.config)/parhelion
 RUNTIME   := $(CONFIG)/runtime
 
-.PHONY: all install check build link grammars tools panels update uninstall help
+.PHONY: all install check build link grammars tools panels keys update uninstall help
 
 all: install
 
 install: check build link grammars tools panels
+	@if [ "$(KEYS)" != no ]; then sh "$(REPO)/contrib/hammerspoon/setup.sh"; fi
 	@echo
 	@echo "Parhelion is installed: $(BIN)/ph"
 	@case ":$$PATH:" in *":$(BIN):"*) ;; *) \
@@ -68,9 +71,14 @@ grammars:
 tools:
 	@sh "$(REPO)/contrib/install-tools.sh" tools
 
-# lazygit and omp, which the Git and AI Chat panels run. Asks first.
+# lazygit and omp, which the Git and AI Chat panels run. Installs whichever
+# is missing; PANELS=no only reports what is missing.
 panels:
 	@sh "$(REPO)/contrib/install-tools.sh" panels
+
+# F1-F12 without fn, and Cmd keys the terminal would keep for itself.
+keys:
+	@sh "$(REPO)/contrib/hammerspoon/setup.sh"
 
 update:
 	git -C "$(REPO)" pull --ff-only
@@ -81,4 +89,4 @@ uninstall:
 	@if [ "$$(readlink "$(RUNTIME)" 2>/dev/null)" = "$(REPO)/runtime" ]; then rm -f "$(RUNTIME)" && echo "removed $(RUNTIME)"; fi
 
 help:
-	@sed -n '1,14p' "$(firstword $(MAKEFILE_LIST))"
+	@sed -n '1,16p' "$(firstword $(MAKEFILE_LIST))"

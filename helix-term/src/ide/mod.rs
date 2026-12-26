@@ -17,6 +17,7 @@ pub mod fold;
 mod frame;
 pub mod git;
 pub mod git_state;
+pub mod inbox;
 mod keymenu;
 mod log;
 pub mod look;

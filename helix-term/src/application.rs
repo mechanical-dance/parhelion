@@ -79,6 +79,7 @@ pub struct Application {
     lsp_progress: LspProgressMap,
 
     theme_mode: Option<theme::Mode>,
+    inbox: crate::ide::inbox::Inbox, // ph:
 }
 
 #[cfg(feature = "integration")]
@@ -289,6 +290,11 @@ impl Application {
             jobs,
             lsp_progress: LspProgressMap::new(),
             theme_mode,
+            // ph:
+            #[cfg(not(feature = "integration"))]
+            inbox: crate::ide::inbox::Inbox::open(),
+            #[cfg(feature = "integration")]
+            inbox: Default::default(),
         };
 
         Ok(app)
@@ -361,6 +367,18 @@ impl Application {
                 }
                 Some(event) = input_stream.next() => {
                     self.handle_terminal_events(event).await;
+                }
+                // ph: keys from Hammerspoon
+                Some(key) = self.inbox.next() => {
+                    let mut cx = crate::compositor::Context {
+                        editor: &mut self.editor,
+                        jobs: &mut self.jobs,
+                        scroll: None,
+                    };
+                    let redraw = self.compositor.handle_event(&Event::Key(key), &mut cx);
+                    if redraw && !self.editor.should_close() {
+                        self.render().await;
+                    }
                 }
                 Some(callback) = self.jobs.callbacks.recv() => {
                     if let Some(job) = self.jobs.handle_callback(&mut self.editor, &mut self.compositor, Ok(Some(callback))) {
@@ -563,6 +581,7 @@ impl Application {
     pub async fn handle_signals(&mut self, signal: i32) -> bool {
         match signal {
             signal::SIGTSTP => {
+                self.inbox.focus(false); // ph:
                 self.restore_term().unwrap();
 
                 // SAFETY:
@@ -592,6 +611,7 @@ impl Application {
                 }
             }
             signal::SIGCONT => {
+                self.inbox.focus(true); // ph:
                 // Copy/Paste from same issue from neovim:
                 // https://github.com/neovim/neovim/issues/12322
                 // https://github.com/neovim/neovim/pull/13084
@@ -824,7 +844,16 @@ impl Application {
             }) => false,
             #[cfg(not(windows))]
             event if event.is_escape() => false,
-            event => self.compositor.handle_event(&event.into(), &mut cx),
+            event => {
+                let event = event.into();
+                // ph:
+                match event {
+                    Event::FocusGained => self.inbox.focus(true),
+                    Event::FocusLost => self.inbox.focus(false),
+                    _ => {}
+                }
+                self.compositor.handle_event(&event, &mut cx)
+            }
         };
 
         if should_redraw && !self.editor.should_close() {
