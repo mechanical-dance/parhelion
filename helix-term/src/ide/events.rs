@@ -12,6 +12,7 @@ use helix_view::{
 use super::{
     fold,
     frame::{place, Grab, Hit},
+    marks,
     menu::{self, ContextMenu},
     paint::has,
     panel::{Open, Reply, Side},
@@ -356,7 +357,8 @@ impl EditorView {
         }
         if has(areas.splits, x, y) {
             self.frame.set_focus(None);
-            if left && m.modifiers.is_empty() && fold::click(cx.editor, x, y) {
+            let plain = left && m.modifiers.is_empty();
+            if plain && (fold::click(cx.editor, x, y) || marks::click(cx.editor, x, y)) {
                 self.frame.grab = Some(Grab::Done);
                 return DONE;
             }

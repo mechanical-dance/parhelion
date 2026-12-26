@@ -672,6 +672,143 @@ async fn a_click_on_the_placeholder_opens_it() {
     assert!(ph.shows("  x1"));
 }
 
+/// The marks beside the line numbers in the focused split, one for each row down to the last that
+/// has any.
+fn marks(ph: &mut Ph) -> String {
+    let (x, area) = marks_at(ph);
+    let rows = ph.screen();
+    let rows = &rows[area.y as usize..area.bottom() as usize];
+    let marks: String = rows
+        .iter()
+        .map(|r| r.chars().nth(x as usize).unwrap())
+        .collect();
+    marks.trim_end().to_owned()
+}
+
+/// The column of the marks, and where the text is.
+fn marks_at(ph: &Ph) -> (u16, Rect) {
+    let (view, doc) = helix_view::current_ref!(ph.app.editor);
+    let area = view.inner_area(doc);
+    // The space between the line numbers and the changes.
+    (area.x - 2, area)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn marks_show_what_can_be_folded() {
+    let mut ph = open(CODE).await;
+    let all = " ▾    ▾";
+    assert_eq!(marks(&mut ph), all);
+    ph.keys("2ggzf").await;
+    assert_eq!(marks(&mut ph), " ▸ ▾");
+    ph.keys("zM").await;
+    assert_eq!(marks(&mut ph), " ▸ ▸");
+    ph.keys("zR").await;
+    assert_eq!(marks(&mut ph), all);
+    // They go along with edits, also while typing.
+    ph.keys("ggO").await;
+    assert_eq!(marks(&mut ph), format!(" {all}"));
+    ph.keys("a<ret>  b<esc>").await;
+    assert_eq!(marks(&mut ph), format!("▾ {all}"));
+    ph.keys("u").await;
+    assert_eq!(marks(&mut ph), all);
+    // The marks are quieter than the line numbers, and the text is where it was.
+    let (x, area) = marks_at(&ph);
+    let buffer = ph.app.parts().1.buffer();
+    let color = |x, y| buffer[(x, y)].fg;
+    assert_ne!(color(x, area.y + 1), color(x - 1, area.y + 1));
+    assert_eq!(ph.find("fn a").0, area.x);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn marks_follow_scrolling_and_wrapping() {
+    let text = format!("#[a|]#\n  b\n{}", "a\n  b\n".repeat(60));
+    let mut ph = open(&text).await;
+    let (_, area) = marks_at(&ph);
+    let even = "▾ ".repeat((area.height as usize).div_ceil(2));
+    let even = even.trim_end();
+    assert_eq!(marks(&mut ph), even);
+    // Wherever it is scrolled to, they are on the lines that a block starts on.
+    for keys in ["41ggzt", "42ggzt", "zz", "60ggzb", "gg"] {
+        ph.keys(keys).await;
+        let row = shown(&mut ph).iter().position(|line| line == "a").unwrap();
+        assert_eq!(marks(&mut ph).chars().position(|c| c == '▾'), Some(row));
+        assert!(marks(&mut ph).trim_start().starts_with("▾ ▾ ▾"), "{keys}");
+    }
+    ph.keys("zM").await;
+    assert_eq!(marks(&mut ph), "▸".repeat(area.height as usize));
+
+    let long = "word ".repeat(30);
+    let mut ph = open(&format!("#[a|]#{long}\n  b\nc\n")).await;
+    ph.keys(":set soft-wrap.enable true<ret>").await;
+    assert_eq!(marks(&mut ph), "▾", "only on the first row");
+    let (x, area) = marks_at(&ph);
+    ph.click(LEFT, x, area.y + 1).await;
+    assert!(ph.shows("  b"), "nothing to click on the second row");
+    ph.click(LEFT, x, area.y).await;
+    assert!(!ph.shows("  b"));
+    assert_eq!(marks(&mut ph), "▸");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_click_on_a_mark_folds_and_expands() {
+    let mut ph = open(CODE).await;
+    let (x, area) = marks_at(&ph);
+    ph.keys("6gg").await;
+    ph.click(LEFT, x, area.y + 1).await;
+    assert_eq!(shown(&mut ph), A_FOLDED);
+    assert_eq!(line(&ph), 6, "the cursor stays where it was");
+    ph.click(LEFT, x, area.y + 3).await;
+    assert_eq!(shown(&mut ph), ALL_FOLDED);
+    // No mark there, and below the text.
+    for y in [0, 2, 4, 8] {
+        ph.click(LEFT, x, area.y + y).await;
+        assert_eq!(shown(&mut ph), ALL_FOLDED, "{y}");
+    }
+    ph.click(LEFT, x, area.y + 1).await;
+    assert!(ph.shows("  y1") && !ph.shows("  w1"));
+    // From inside a block, the cursor goes to its first line.
+    ph.keys("zR3gg").await;
+    ph.click(LEFT, x, area.y + 1).await;
+    assert_eq!(
+        (shown(&mut ph), line(&ph)),
+        (A_FOLDED.map(str::to_owned).to_vec(), 2)
+    );
+    // Folds inside are remembered, and the text scrolled sideways changes nothing.
+    let mut ph = open("#[a|]#\n  b\n    c\n  e\nf\n").await;
+    ph.click(LEFT, x, area.y + 1).await;
+    ph.click(LEFT, x, area.y).await;
+    assert_eq!(shown(&mut ph), ["a ⋯", "f"]);
+    ph.click(LEFT, x, area.y).await;
+    assert_eq!(shown(&mut ph), ["a", "  b ⋯", "  e", "f"]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn marks_in_splits_and_other_languages() {
+    let mut ph = open(CODE).await;
+    ph.keys("<C-w>v").await;
+    let right = marks_at(&ph);
+    ph.keys("zM").await;
+    assert_eq!(marks(&mut ph), " ▸ ▸");
+    ph.keys("<C-w>w").await;
+    assert_eq!(marks(&mut ph), " ▾    ▾", "each split has its own");
+    // A click in the other one goes there.
+    ph.click(LEFT, right.0, right.1.y + 1).await;
+    assert_eq!(marks_at(&ph).0, right.0);
+    assert_eq!(marks(&mut ph), " ▾    ▸");
+
+    // The same text has other blocks once there is a syntax tree.
+    let mut ph = open("#[f|]#oo(\na,\nb,\n);\n").await;
+    assert_eq!(marks(&mut ph), "");
+    ph.keys(":set-language rust<ret>").await;
+    assert_eq!(marks(&mut ph), "▾");
+    ph.keys(":set-language text<ret>").await;
+    assert_eq!(marks(&mut ph), "");
+    // Without the space for them there are none, and nothing to click.
+    let mut ph = open(CODE).await;
+    ph.keys(":set gutters.layout [\"line-numbers\"]<ret>").await;
+    assert!(!ph.shows("▾"));
+}
+
 /// Whatever is pressed, no word that is hidden goes away unless a selection had all of its fold.
 /// And the cursors are always in sight.
 #[tokio::test(flavor = "multi_thread")]
@@ -817,7 +954,7 @@ async fn line_numbers_skip_what_is_hidden() {
         let (_, y) = ph.find(text);
         let row = ph.screen()[y as usize].clone();
         let end = row.find(text).unwrap();
-        row[..end].trim().to_owned()
+        row[..end].trim_matches([' ', '▸']).to_owned()
     };
     for (i, n) in ["1", "11", "21", "31", "41"].iter().enumerate() {
         assert_eq!(number(&mut ph, &format!("block {i} ⋯")), *n);

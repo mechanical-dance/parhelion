@@ -1,7 +1,7 @@
 //! What can be folded: the lines a block covers after its first one. From the syntax tree where
 //! the language has one, from the indentation otherwise.
 
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, ops::Range};
 
 use helix_core::{tree_sitter::Node, Layer, RopeSlice, Syntax};
 use helix_stdx::rope::RopeSliceExt;
@@ -16,19 +16,44 @@ pub struct Block {
 /// Every block, by first line. There is one for a line at most.
 pub fn all(text: RopeSlice, syntax: Option<&Syntax>) -> Vec<Block> {
     match syntax {
-        Some(syntax) => from_tree(text, syntax, 0..text.len_bytes() as u32),
+        Some(syntax) => {
+            let whole = 0..text.len_bytes() as u32;
+            from_tree(text, syntax, std::slice::from_ref(&whole))
+        }
         None => from_indent(text),
     }
+}
+
+/// Those of these lines that a block starts on. The runs of lines are sorted and apart. Nothing
+/// else in the file is looked at, so this is quick enough to do while scrolling.
+pub fn starts(text: RopeSlice, syntax: Option<&Syntax>, lines: &[Range<usize>]) -> Vec<usize> {
+    let Some(syntax) = syntax else {
+        let lines = lines.iter().cloned().flatten();
+        return lines.filter(|&line| goes_in(text, line)).collect();
+    };
+    let want: Vec<_> = lines
+        .iter()
+        .map(|lines| bytes(text, lines.clone()))
+        .collect();
+    let blocks = from_tree(text, syntax, &want).into_iter();
+    let wanted = |line: &usize| {
+        let next = lines.partition_point(|lines| lines.end <= *line);
+        lines.get(next).is_some_and(|lines| lines.contains(line))
+    };
+    blocks.map(|b| b.first).filter(wanted).collect()
+}
+
+fn bytes(text: RopeSlice, lines: Range<usize>) -> Range<u32> {
+    let start = text.line_to_byte(lines.start) as u32;
+    let end = text.line_to_byte(lines.end.min(text.len_lines())) as u32;
+    // The last line can be empty.
+    start..end.max(start + 1)
 }
 
 /// The blocks that a line is in, from the inside out.
 pub fn around(text: RopeSlice, syntax: Option<&Syntax>, line: usize) -> Vec<Block> {
     let mut blocks = match syntax {
-        Some(syntax) => {
-            let start = text.line_to_byte(line) as u32;
-            let end = text.line_to_byte((line + 1).min(text.len_lines())) as u32;
-            from_tree(text, syntax, start..end.max(start + 1))
-        }
+        Some(syntax) => from_tree(text, syntax, &[bytes(text, line..line + 1)]),
         None => from_indent(text),
     };
     blocks.retain(|b| b.first <= line && line <= b.last);
@@ -68,12 +93,12 @@ const NEXT_PART: [&str; 8] = [
 struct Walk<'a> {
     text: RopeSlice<'a>,
     syntax: &'a Syntax,
-    /// Only nodes that touch these bytes matter.
-    want: std::ops::Range<u32>,
+    /// Only nodes that touch these bytes matter. Sorted and apart.
+    want: &'a [Range<u32>],
     found: BTreeMap<usize, Starts>,
 }
 
-fn from_tree(text: RopeSlice, syntax: &Syntax, want: std::ops::Range<u32>) -> Vec<Block> {
+fn from_tree(text: RopeSlice, syntax: &Syntax, want: &[Range<u32>]) -> Vec<Block> {
     let mut walk = Walk {
         text,
         syntax,
@@ -105,6 +130,12 @@ fn from_tree(text: RopeSlice, syntax: &Syntax, want: std::ops::Range<u32>) -> Ve
 impl<'a> Walk<'a> {
     fn line(&self, byte: u32) -> usize {
         self.text.byte_to_line(byte as usize)
+    }
+
+    /// Whether any of the wanted bytes are in these.
+    fn wants(&self, start: u32, end: u32) -> bool {
+        let next = self.want.partition_point(|want| want.end <= start);
+        start < end && self.want.get(next).is_some_and(|want| want.start < end)
     }
 
     /// Whether nothing but blanks is on the line before this.
@@ -152,32 +183,34 @@ impl<'a> Walk<'a> {
 
     /// The nodes of a layer that lie inside `within`, and those of the layers in it. A layer can
     /// be made of pieces from all over the file, and a node across several isn't one block.
-    fn layer(&mut self, layer: Layer, within: std::ops::Range<u32>) {
+    fn layer(&mut self, layer: Layer, within: Range<u32>) {
         let data = self.syntax.layer(layer);
         if let Some(tree) = data.tree() {
             self.node(tree.root_node(), &within, true);
         }
-        let from = self.want.start.max(within.start);
-        let to = self.want.end.min(within.end);
+        let (Some(first), Some(last)) = (self.want.first(), self.want.last()) else {
+            return;
+        };
+        let from = first.start.max(within.start);
+        let to = last.end.min(within.end);
         for injection in data.injections_at_byte_idx(from) {
             let range = injection.range.start..injection.range.end;
             if range.start >= to {
                 break;
             }
             let end = range.end.min(self.text.len_bytes() as u32);
-            if self.line(range.start) < self.line(end) {
+            if self.wants(range.start, end) && self.line(range.start) < self.line(end) {
                 self.layer(injection.layer, range);
             }
         }
     }
 
-    fn node(&mut self, node: Node<'a>, within: &std::ops::Range<u32>, root: bool) {
+    fn node(&mut self, node: Node<'a>, within: &Range<u32>, root: bool) {
         // Trees can be deep, so this keeps its own stack.
         let mut left = vec![(node, root)];
         while let Some((node, root)) = left.pop() {
             let (start, end) = (node.start_byte(), node.end_byte());
-            if end <= self.want.start.max(within.start)
-                || start >= self.want.end.min(within.end)
+            if !self.wants(start.max(within.start), end.min(within.end))
                 || self.line(start) == self.line(end)
             {
                 continue;
@@ -281,27 +314,41 @@ fn is_list(walk: &Walk, node: &Node) -> bool {
 
 // ---------------------------------------------------------------- the indentation
 
+/// How far in a line starts, `None` for a blank one.
+fn indent(line: RopeSlice) -> Option<usize> {
+    let mut indent = 0;
+    for c in line.chars() {
+        match c {
+            ' ' => indent += 1,
+            // As wide as it can be; files that mix them have no right answer.
+            '\t' => indent += 8 - indent % 8,
+            c if !c.is_whitespace() => return Some(indent),
+            _ => {}
+        }
+    }
+    None
+}
+
+/// Whether the next line that isn't blank is further in: that is where `from_indent` has a block.
+fn goes_in(text: RopeSlice, line: usize) -> bool {
+    // As in `block`, the last line can't be hidden.
+    if line + 2 >= text.len_lines() {
+        return false;
+    }
+    let mut below = text.lines_at(line + 1);
+    indent(text.line(line))
+        .is_some_and(|own| below.find_map(indent).is_some_and(|indent| indent > own))
+}
+
 fn from_indent(text: RopeSlice) -> Vec<Block> {
     let mut blocks = Vec::new();
     // First lines that may have more below them, each further in than the one before.
     let mut open: Vec<(usize, usize)> = Vec::new();
     let mut last = 0;
     for (i, line) in text.lines().enumerate() {
-        let mut indent = 0;
-        let mut chars = line.chars();
-        let blank = loop {
-            match chars.next() {
-                Some(' ') => indent += 1,
-                // As wide as it can be; files that mix them have no right answer.
-                Some('\t') => indent += 8 - indent % 8,
-                Some(c) if !c.is_whitespace() => break false,
-                Some(_) => {}
-                None => break true,
-            }
-        };
-        if blank {
+        let Some(indent) = indent(line) else {
             continue;
-        }
+        };
         let closing = closes(line);
         while let Some((first, column)) = open.pop_if(|(_, column)| *column >= indent) {
             // The bracket at the end goes with it.
@@ -319,6 +366,7 @@ fn from_indent(text: RopeSlice) -> Vec<Block> {
 }
 
 #[cfg(test)]
+#[allow(clippy::single_range_in_vec_init)]
 mod tests {
     use super::*;
     use helix_core::{syntax::Loader, Rope};
@@ -342,6 +390,23 @@ mod tests {
             let found = around(text.slice(..), syntax.as_ref(), line);
             assert_eq!(found, expected, "{language} line {line}");
         }
+        // Looking at some of the lines finds the same as looking at all of them.
+        let n = text.len_lines();
+        for from in 0..n {
+            for lines in [
+                vec![from..n],
+                vec![0..from, from + 1..n],
+                vec![from..from + 1],
+            ] {
+                let lines: Vec<_> = lines.into_iter().filter(|l| !l.is_empty()).collect();
+                let firsts = all.iter().map(|b| b.first);
+                let expected: Vec<_> = firsts
+                    .filter(|first| lines.iter().any(|lines| lines.contains(first)))
+                    .collect();
+                let found = starts(text.slice(..), syntax.as_ref(), &lines);
+                assert_eq!(found, expected, "{language} lines {lines:?}");
+            }
+        }
         all.iter().map(|b| (b.first, b.last)).collect()
     }
 
@@ -352,6 +417,26 @@ mod tests {
         assert_eq!(blocks("", ""), []);
         assert_eq!(blocks("", "a\n  b"), []);
         assert_eq!(blocks("", "a\n  b\n  c"), [(0, 1)]);
+    }
+
+    /// Every text of up to six of these pieces.
+    #[test]
+    fn the_next_line_tells_where_the_indentation_has_a_block() {
+        let pieces = ["a", " ", "\n", "}", "\t"];
+        for len in 0..=6 {
+            for mut n in 0..pieces.len().pow(len) {
+                let mut text = String::new();
+                for _ in 0..len {
+                    text += pieces[n % pieces.len()];
+                    n /= pieces.len();
+                }
+                let rope = Rope::from(text.as_str());
+                let rope = rope.slice(..);
+                let expected: Vec<_> = from_indent(rope).iter().map(|b| b.first).collect();
+                let found = starts(rope, None, &[0..rope.len_lines()]);
+                assert_eq!(found, expected, "{text:?}");
+            }
+        }
     }
 
     #[test]

@@ -14,6 +14,7 @@ use helix_loader::workspace_trust::TrustQuery;
 use super::{
     git_state::{Git, Status},
     markdown::Preview,
+    marks::Marks,
     paint::{has, rgb, C},
     panel::{self, Open, Panel, Request, Side},
     state::Memory,
@@ -126,6 +127,8 @@ pub struct Frame {
     focus: Option<Side>,
     screen: Rect,
     pub(super) grab: Option<Grab>,
+    /// Which lines in sight can be folded.
+    pub(crate) marks: Marks,
     pub(super) hits: Vec<(Rect, Hit)>,
     /// Set while a command started from a panel may still move the editor.
     pub(super) leaving: Option<Place>,
@@ -173,6 +176,7 @@ impl Default for Frame {
             focus: None,
             screen: Rect::default(),
             grab: None,
+            marks: Marks::default(),
             hits: Vec::new(),
             leaving: None,
             typed_at: None,

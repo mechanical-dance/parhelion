@@ -28,6 +28,8 @@ pub struct Look {
     pub faint: C,
     /// Quiet text in the title and status bars: the theme's own.
     pub dim: C,
+    /// Quieter than the line numbers, for the marks beside them.
+    pub mark: C,
     /// The one background, and whether it is left to the terminal.
     pub base: C,
     pub clear: bool,
@@ -87,6 +89,7 @@ impl Look {
             base,
             3.0,
         );
+        let line_number = fg(t, &["ui.linenr"]).unwrap_or(mix(text, base, 0.5));
         let window = fg(t, &["ui.window"]).unwrap_or(mix(base, text, 0.6));
         Self {
             text,
@@ -94,6 +97,7 @@ impl Look {
             faint: made("ph.faint", seen(mix(text, base, 0.5), base, 3.6)),
             dim: fg(t, &["ui.statusline.inactive", "ui.bufferline", "comment"])
                 .unwrap_or(mix(text, base, 0.5)),
+            mark: made("ph.mark", mix(line_number, base, 0.3)),
             base,
             clear: own.is_none(),
             bar: made("ph.bar", mix(base, text, 0.1)),

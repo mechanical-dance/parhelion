@@ -190,6 +190,10 @@ impl EditorView {
                 is_focused & self.terminal_focused,
                 &mut decorations,
             );
+            // ph: over the space beside the line numbers
+            if let Some(marks) = self.frame.marks.draw(editor, doc, view, &runs) {
+                decorations.add_decoration(marks);
+            }
         }
 
         Self::render_rulers(editor, doc, view, inner, surface, theme);
