@@ -23,6 +23,7 @@ pub mod look;
 mod markdown;
 mod marks;
 pub mod menu;
+pub mod outro;
 pub mod paint;
 pub mod panel;
 mod problems;

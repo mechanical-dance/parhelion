@@ -1398,6 +1398,11 @@ impl Application {
 
         self.event_loop(input_stream).await;
 
+        // ph: not when a signal ended it, because then the terminal is given back or gone
+        if self.editor.should_close() && !cfg!(feature = "integration") {
+            self.play_outro().await;
+        }
+
         let close_errs = self.close().await;
 
         self.restore_term()?;
@@ -1408,6 +1413,28 @@ impl Application {
         }
 
         Ok(self.editor.exit_code)
+    }
+
+    /// ph: the last thing on the screen.
+    async fn play_outro(&mut self) {
+        use crate::ide::{look::Look, outro, paint::Paint};
+        let look = Look::of(&self.editor.theme);
+        let start = std::time::Instant::now();
+        let mut pictures = tokio::time::interval(outro::FRAME);
+        pictures.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        loop {
+            pictures.tick().await;
+            let t = start.elapsed().as_secs_f32() / outro::LENGTH.as_secs_f32();
+            if self.terminal.autoresize().is_err() {
+                return;
+            }
+            let surface = self.terminal.current_buffer_mut();
+            outro::draw(&mut Paint::new(surface, look), t.min(1.0));
+            let hidden = helix_view::graphics::CursorKind::Hidden;
+            if self.terminal.draw(None, hidden).is_err() || t >= 1.0 {
+                return;
+            }
+        }
     }
 
     pub async fn close(&mut self) -> Vec<anyhow::Error> {
