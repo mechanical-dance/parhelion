@@ -5,9 +5,11 @@
 //! implements [`Panel`] and takes its placeholder's place in [`panel::all`]. Changes to Helix's own
 //! files are marked `// ph:`.
 
+mod actions;
 pub mod commands;
 pub mod config;
 mod draw;
+mod edit;
 mod events;
 pub mod files;
 mod frame;
@@ -16,6 +18,7 @@ pub mod git_state;
 mod keymenu;
 mod log;
 pub mod look;
+mod markdown;
 pub mod menu;
 pub mod paint;
 pub mod panel;

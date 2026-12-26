@@ -31,6 +31,7 @@ const WORDS: &[(&str, &str, &str)] = &[
     ),
     ("Find", "theme_list", "theme"),
     ("Find", "command_palette", "any command"),
+    ("Code", "markdown_view", "read Markdown"),
     ("Code", "hover", "docs"),
     ("Code", "code_action", "quick fix"),
     ("Code", "rename_symbol", "rename"),

@@ -276,6 +276,37 @@ async fn cmd_shift_k_and_cmd_t_leave_focus_alone() -> anyhow::Result<()> {
     Ok(())
 }
 
+/// Under plain names, and with the focus rules of their keys.
+#[tokio::test(flavor = "multi_thread")]
+async fn find_action_runs_the_git_commands() -> anyhow::Result<()> {
+    let (mut ph, here, dir) = repository().await;
+    sh(&here, &["commit", "-q", "--allow-empty", "-m", "mine"]);
+    ph.keys("<F1><Cmd-A>git push<ret>").await;
+    until(&mut ph, "the push", |ph| status(ph).starts_with("Pushed: ")).await;
+    assert_eq!(ph.focused(), Some("files"));
+    // Someone else's lines above the cursor move it, which is not going anywhere.
+    let top = dir.path().canonicalize()?;
+    sh(&top, &["clone", "-q", "remote.git", "other"]);
+    let other = top.join("other");
+    settings(&other);
+    ph.keys("<Cmd-{>j<F1>").await;
+    for (text, pull) in [
+        ("0\none\ntwo\n", "<Cmd-A>git pull<ret>"),
+        ("one\n", ":git-pull<ret>"),
+    ] {
+        fs::write(other.join("a.txt"), text)?;
+        sh(&other, &["commit", "-q", "-am", "theirs"]);
+        sh(&other, &["push", "-q"]);
+        ph.keys(pull).await;
+        until(&mut ph, "the pull", |ph| ph.text() == text).await;
+        assert_eq!(ph.focused(), Some("files"), "{pull}");
+    }
+    fs::write(here.join("a.txt"), "changed\n")?;
+    commit_buffer(&mut ph, "<Cmd-A>git commit<ret>").await;
+    assert_eq!(ph.focused(), None);
+    Ok(())
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn blame_names_the_line() -> anyhow::Result<()> {
     let (mut ph, _here, _dir) = repository().await;

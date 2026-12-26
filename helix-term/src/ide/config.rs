@@ -49,17 +49,27 @@ F5 = "chat_panel"
 S-F2 = "log_panel"
 "Cmd-K" = ":git-push"
 "Cmd-t" = ":git-pull"
+"Cmd-A" = "find_action"
+"Cmd-d" = "duplicate_line"
+"A-S-up" = "swap_line_up"
+"A-S-down" = "swap_line_down"
 "#;
 
 const NORMAL: &str = r#"
 "Cmd-f" = "search"
 "Cmd-k" = ":git-commit"
 space.t = "theme_list"
+space.m = "markdown_view"
 "#;
 
 const INSERT: &str = r#"
 "Cmd-f" = ["normal_mode", "search"]
 "Cmd-k" = ["normal_mode", ":git-commit"]
+# Zellij sends these for Option+Left/Right and Cmd+Left/Right.
+"A-b" = "caret_word_left"
+"A-f" = "caret_word_right"
+"C-a" = "caret_line_start"
+"C-e" = "caret_line_end"
 "#;
 
 pub fn settings() -> Value {
@@ -150,18 +160,43 @@ mod tests {
         }
     }
 
+    #[test]
+    fn editing_keys_are_bound() {
+        for mode in [Mode::Normal, Mode::Select, Mode::Insert] {
+            for (key, name) in [
+                ("Cmd-A", "find_action"),
+                ("Cmd-d", "duplicate_line"),
+                ("A-S-up", "swap_line_up"),
+                ("A-S-down", "swap_line_down"),
+            ] {
+                assert_eq!(command(mode, key).as_deref(), Some(name), "{mode:?} {key}");
+            }
+        }
+        for (key, name) in [
+            ("A-b", "caret_word_left"),
+            ("A-f", "caret_word_right"),
+            ("C-a", "caret_line_start"),
+            ("C-e", "caret_line_end"),
+        ] {
+            assert_eq!(command(Mode::Insert, key).as_deref(), Some(name), "{key}");
+        }
+        assert_eq!(
+            command(Mode::Normal, "space m").as_deref(),
+            Some("markdown_view")
+        );
+        // Only while typing: Helix's own keys stay in normal mode.
+        assert_eq!(command(Mode::Normal, "C-a").as_deref(), Some("increment"));
+    }
+
     /// The plan gives these to the parts that come later.
     #[test]
     fn planned_keys_are_free() {
         for mode in [Mode::Normal, Mode::Insert] {
-            for key in "Cmd-A Cmd-d A-S-up Cmd-minus Cmd-= Cmd-_ Cmd-+".split(' ') {
+            for key in "Cmd-minus Cmd-= Cmd-_ Cmd-+".split(' ') {
                 assert_eq!(command(mode, key), None, "{mode:?} {key}");
             }
         }
-        for key in ["A-b", "A-f", "C-a", "C-e"] {
-            assert_eq!(command(Mode::Insert, key), None, "{key}");
-        }
-        for key in ["space m", "z a", "z f", "z o", "z M", "z R"] {
+        for key in ["z a", "z f", "z o", "z M", "z R"] {
             assert_eq!(command(Mode::Normal, key), None, "{key}");
         }
     }

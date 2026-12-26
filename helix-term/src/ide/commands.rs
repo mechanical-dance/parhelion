@@ -2,6 +2,7 @@
 //! find them the same way.
 
 use super::themes::{self, ThemeList};
+pub use super::{actions::find_action, edit::*, markdown::markdown_view};
 use crate::{commands::Context, compositor, ui::EditorView};
 
 /// Do something with the frame once the key that asked for it is handled.

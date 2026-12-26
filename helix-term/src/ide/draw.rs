@@ -47,6 +47,7 @@ impl Frame {
         if self.focus().is_some() {
             rest(&mut p, cx.editor);
         }
+        self.draw_preview(&mut p, cx.editor);
         self.draw_files(&mut p, cx.editor);
         for side in Side::ALL {
             self.draw_panel(side, &mut p, cx);
@@ -221,6 +222,9 @@ impl Frame {
         if let Some(i) = self.focus().and_then(|side| self.shown(side)) {
             let panel = &self.panels[i];
             return format!("{}  {} close", panel.hints(), panel.key());
+        }
+        if let Some(hint) = self.preview_hint() {
+            return hint;
         }
         match editor.mode() {
             Mode::Normal => "space menu  g go to  [ ] jump  i type  : command  F1–F5 panels",

@@ -54,7 +54,12 @@ const KEEP_FOCUS: &[&str] = &[
     "git-push",
     "git-pull",
     "log_panel",
+    "find_action",
 ];
+
+pub(super) fn keeps_focus(command: &str) -> bool {
+    KEEP_FOCUS.contains(&command)
+}
 
 const DONE: Option<EventResult> = Some(EventResult::Consumed(None));
 
@@ -69,6 +74,9 @@ impl EditorView {
             }
             Event::Mouse(event) => self.frame_mouse(event, cx),
             Event::Paste(text) => {
+                if self.frame.preview_paste(text, cx.editor) {
+                    return DONE;
+                }
                 self.frame.focused_panel()?.paste(text, cx);
                 DONE
             }
@@ -96,7 +104,11 @@ impl EditorView {
             }
             self.dismiss_keys(cx);
         }
-        let side = self.frame.focus()?;
+        let Some(side) = self.frame.focus() else {
+            // The Markdown viewer takes its own keys; all others are the editor's.
+            let taken = self.frame.preview_key(key, cx.editor);
+            return taken.then_some(EventResult::Consumed(None));
+        };
         (self.frame.leaving, self.frame.typed_at) = (None, None);
         if reaches_ph(&key) {
             let keeps = {
@@ -104,7 +116,7 @@ impl EditorView {
                 match map[&mode].search(&[key]) {
                     // Not one of ours, but not the panel's either.
                     None => return DONE,
-                    Some(KeyTrie::MappableCommand(c)) => KEEP_FOCUS.contains(&c.name()),
+                    Some(KeyTrie::MappableCommand(c)) => keeps_focus(c.name()),
                     Some(_) => false,
                 }
             };
@@ -210,6 +222,15 @@ impl EditorView {
 
     fn frame_mouse(&mut self, m: &MouseEvent, cx: &mut Context) -> Option<EventResult> {
         let (x, y) = (m.column, m.row);
+        if let Some(view) = self.frame.preview_mouse(m, cx.editor) {
+            if matches!(m.kind, MouseEventKind::Down(_)) {
+                self.dismiss_keys(cx);
+                self.frame.set_focus(None);
+                cx.editor.focus(view);
+                helix_event::request_redraw();
+            }
+            return DONE;
+        }
         match m.kind {
             MouseEventKind::Down(button) => {
                 self.dismiss_keys(cx);
