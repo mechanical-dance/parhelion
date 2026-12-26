@@ -1,5 +1,5 @@
 //! The last thing on the screen: a parhelion in the theme's colours. Two sundogs circle the sun
-//! clockwise and spiral outward, one past the top right corner and one past the bottom left.
+//! clockwise and spiral outward, one around the top right corner and one around the bottom left.
 
 use std::{
     f32::consts::{FRAC_PI_2, PI, TAU},
@@ -36,14 +36,14 @@ const DOGS: [Dog; 2] = [
         angle: PI,
         back: 1.15,
         ahead: 1.15,
-        push: 0.063,
+        push: 0.058,
     },
     Dog {
         radius: 0.66,
         angle: 0.42,
         back: 1.2,
         ahead: 0.0,
-        push: 0.046,
+        push: 0.04,
     },
 ];
 const SUN: f32 = 0.125;
@@ -88,12 +88,15 @@ impl Dog {
             around += (drag + push * around) * STEP;
             angle += around / r * STEP;
             r += out * STEP;
-            // The spiral is round at first and as wide as the screen where it leaves it, so it
-            // passes the corners in a window of any shape.
+            // The spiral is round at first. It grows into the shape of the window, with round
+            // corners, so it fills the corners and still bends when it leaves.
             let grown = ((r - self.radius) / (1.0 - self.radius)).min(1.0);
             let grown = grown * grown * (3.0 - 2.0 * grown);
-            let x = r * angle.cos() * (1.0 + (edge.0 - 1.0) * grown);
-            let y = r * angle.sin() * (1.0 + (edge.1 - 1.0) * grown);
+            let (sin, cos) = angle.sin_cos();
+            let corner = (sin.abs().powi(3) + cos.abs().powi(3)).cbrt().recip();
+            let r = r * (1.0 + (corner - 1.0) * grown);
+            let x = r * cos * (1.0 + (edge.0 - 1.0) * grown);
+            let y = r * sin * (1.0 + (edge.1 - 1.0) * grown);
             let moved = (y.atan2(x) - angle + PI).rem_euclid(TAU) - PI;
             path.push((angle + moved, x.hypot(y)));
         }
@@ -253,19 +256,24 @@ mod tests {
     }
 
     #[test]
-    fn the_sundogs_leave_at_opposite_corners_after_a_turn() {
+    fn the_sundogs_go_around_opposite_corners_after_a_turn() {
         for edge in [(1.0, 1.0), (1.7, 1.0), (2.5, 1.0), (1.0, 1.3)] {
             for (dog, side) in DOGS.iter().zip([1.0, -1.0]) {
                 let (path, tail) = dog.path(edge);
                 assert!(path.windows(2).all(|p| p[1].0 > p[0].0), "{edge:?}");
-                // Where it is on the screen for the last time, as parts of the way to the edges.
-                let last = path[tail..].iter().rev().find_map(|&(angle, r)| {
-                    let (x, y) = (r * angle.cos() / edge.0, r * angle.sin() / edge.1);
-                    (x.abs() < 1.0 && y.abs() < 1.0).then_some((angle, x * side, y * side))
-                });
-                let (angle, x, y) = last.unwrap();
-                assert!(x > 0.6 && y < -0.6, "{edge:?} {x} {y}");
-                assert!(angle - dog.angle > TAU);
+                // Its way on the screen, as parts of the way to the edges.
+                let seen: Vec<_> = path[tail..]
+                    .iter()
+                    .map(|&(angle, r)| {
+                        let (x, y) = (r * angle.cos() / edge.0, r * angle.sin() / edge.1);
+                        (angle - dog.angle, x * side, y * side)
+                    })
+                    .filter(|&(_, x, y)| x.abs() < 1.0 && y.abs() < 1.0)
+                    .collect();
+                assert!(seen.iter().any(|&(_, x, y)| x > 0.75 && y < -0.75));
+                // It leaves by the side, past the corner.
+                let (turned, x, y) = seen[seen.len() - 1];
+                assert!(turned > TAU && x > 0.95 && y > -0.7, "{edge:?} {x} {y}");
             }
         }
     }
