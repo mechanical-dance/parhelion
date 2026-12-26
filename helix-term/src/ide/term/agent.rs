@@ -1,5 +1,5 @@
 //! What the chat can do to the editor. ph listens on a Unix socket, only the user can connect,
-//! and passes its path to the chat program as `HELIX_IDE_SOCKET`. The omp extension beside this
+//! and passes its path to the chat program as `PH_SOCKET`. The omp extension beside this
 //! file turns each tool call into one request: a line of JSON `{"op": "...", "args": [...]}`,
 //! answered with one line `{"ok": bool, "result": "..."}`.
 //!

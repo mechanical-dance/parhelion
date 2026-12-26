@@ -251,7 +251,7 @@ async fn the_chat_can_see_and_change_the_editor() -> anyhow::Result<()> {
     let path = other.path().display().to_string();
     let told = tempfile::NamedTempFile::new()?;
     let script = format!(
-        "echo \"$HELIX_IDE_SOCKET\" > '{}'; exec cat",
+        "echo \"$PH_SOCKET\" > '{}'; exec cat",
         told.path().display()
     );
     let app = AppBuilder::new().with_file(file.path(), None);

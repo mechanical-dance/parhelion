@@ -39,7 +39,7 @@ use super::{
 use crate::{compositor::Context, key};
 
 /// The omp extension that gives the chat its tools.
-const OMP_TOOLS: &str = include_str!("helix-tools.ts");
+const OMP_TOOLS: &str = include_str!("ph-tools.ts");
 /// Lines the wheel moves.
 const WHEEL: i32 = 3;
 
@@ -343,7 +343,7 @@ impl Terminal {
                 let mut command = CommandBuilder::new(&argv[0]);
                 command.args(&argv[1..]);
                 if let Some(socket) = socket {
-                    command.env("HELIX_IDE_SOCKET", socket);
+                    command.env("PH_SOCKET", socket);
                 }
                 command
             })
@@ -904,7 +904,7 @@ fn chat_dir(editor: &Editor) -> Option<PathBuf> {
 /// omp, through a login shell so it finds what the user's PATH finds, with the editor tools.
 fn chat(cache: &Path, socket: Option<&Path>) -> CommandBuilder {
     let mut command = CommandBuilder::new(user_shell());
-    let tools = cache.join("helix-tools.ts");
+    let tools = cache.join("ph-tools.ts");
     // Every ph shares this file, and a chat elsewhere may be reading it.
     let written = if std::fs::read(&tools).is_ok_and(|now| now == OMP_TOOLS.as_bytes()) {
         Ok(())
@@ -913,7 +913,7 @@ fn chat(cache: &Path, socket: Option<&Path>) -> CommandBuilder {
     };
     match socket {
         Some(socket) if written.is_ok() => {
-            command.env("HELIX_IDE_SOCKET", socket);
+            command.env("PH_SOCKET", socket);
             command.env("PH_OMP_TOOLS", &tools);
             command.args(["-lc", "exec omp -e \"$PH_OMP_TOOLS\""]);
         }
