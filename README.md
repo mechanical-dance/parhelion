@@ -1,64 +1,109 @@
-<div align="center">
+# Parhelion
 
-<h1>
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="logo_dark.svg">
-  <source media="(prefers-color-scheme: light)" srcset="logo_light.svg">
-  <img alt="Helix" height="128" src="logo_light.svg">
-</picture>
-</h1>
+An opinionated fork of [Helix](https://github.com/helix-editor/helix) that
+turns it into a terminal IDE. Same modal editing, same tree-sitter and LSP
+core, plus the things you miss after leaving a graphical IDE: tool-window panels, an
+embedded terminal, git, a problems list, a project tree, and an AI chat that
+can see and edit what you have open.
 
-[![Build status](https://github.com/helix-editor/helix/actions/workflows/build.yml/badge.svg)](https://github.com/helix-editor/helix/actions)
-[![GitHub Release](https://img.shields.io/github/v/release/helix-editor/helix)](https://github.com/helix-editor/helix/releases/latest)
-[![Documentation](https://shields.io/badge/-documentation-452859)](https://docs.helix-editor.com/)
-[![GitHub contributors](https://img.shields.io/github/contributors/helix-editor/helix)](https://github.com/helix-editor/helix/graphs/contributors)
-[![Matrix Space](https://img.shields.io/matrix/helix-community:matrix.org)](https://matrix.to/#/#helix-community:matrix.org)
+It is built directly on Helix, in Rust. Until December 2026 it was built on
+the Steel plugin branch; that version is on the branch `steel`.
 
-</div>
+## What you get
 
-![Screenshot](./screenshot.png)
+**Panels**
 
-A [Kakoune](https://github.com/mawww/kakoune) / [Neovim](https://github.com/neovim/neovim) inspired editor, written in Rust.
+- Files on the left, AI Chat on the right, and Git, Log, Terminal and Problems
+  below.
+- Function keys open, focus and hide them: F1 Files, F2 Git (lazygit),
+  Shift+F2 Log, F3 Terminal, F4 Problems, F5 AI Chat.
+- Cmd+Shift+] and Cmd+Shift+[ move between the panels and the editor. A halo
+  lights the lines around the panel that has focus.
+- Resize with Ctrl+Shift+arrows or by dragging a border. What was open and how
+  big it was is remembered for each project.
 
-The editing model is very heavily based on Kakoune; during development I found
-myself agreeing with most of Kakoune's design decisions.
+**A real terminal in the editor**
 
-For more information, see the [website](https://helix-editor.com) or
-[documentation](https://docs.helix-editor.com/).
+- A shell, lazygit or any other terminal program runs inside the editor.
+- Several terminals by name (`:term <command>`, Cmd+Shift+T), and splits with
+  Zellij's keys: Cmd+D to the right, Cmd+Shift+D below.
 
-All shortcuts/keymaps can be found [in the documentation on the website](https://docs.helix-editor.com/keymap.html).
+**AI Chat with editor tools**
 
-[Troubleshooting](https://github.com/helix-editor/helix/wiki/Troubleshooting)
+- F5 runs an agent harness (omp) in the right panel. It gets tools to read the
+  editor's state, read and edit open buffers (each edit is one undo step), save,
+  open files, list diagnostics, and show, hide and resize the panels.
+- Any model omp supports: sign in with `/login` (Anthropic, OpenAI and others),
+  or run one locally (Ollama, LM Studio, oMLX), which omp finds on its own.
 
-# Features
+**Git**
 
-- Vim-like modal editing
-- Multiple selections
-- Built-in language server support
-- Smart, incremental syntax highlighting and code editing via tree-sitter
+- lazygit, a log with the branch graph and commit details, commit and pull
+  request buffers, push, pull, blame, and the branch and change count in the
+  status bar.
 
-Although it's primarily a terminal-based editor, I am interested in exploring
-a custom renderer (similar to Emacs) using wgpu.
+**Files**
 
-Note: Only certain languages have indentation definitions at the moment. Check
-`runtime/queries/<lang>/` for `indents.scm`.
+- Every file on disk, with icons, Git's state and problems beside the names, a
+  context menu (new, rename, delete, copy path, reveal, open in terminal) and
+  mouse support.
 
-# Installation
+**Problems**
 
-[Installation documentation](https://docs.helix-editor.com/install.html).
+- Diagnostics of the open files or, with `p`, the whole project. Enter jumps to
+  the line, and `a` shows the fixes for it.
 
-[![Packaging status](https://repology.org/badge/vertical-allrepos/helix-editor.svg?exclude_unsupported=1)](https://repology.org/project/helix-editor/versions)
+**In the code**
 
-# Contributing
+- Folding, from the syntax tree or the indentation. A small mark beside the line
+  number shows what can fold; click it, or use `z a`, Cmd+- and Cmd+=.
+- A Markdown viewer (Space m) and a theme list with previews (Space t).
 
-Contributing guidelines can be found [here](./docs/CONTRIBUTING.md).
+**Keys**
 
-# Getting help
+- Helix's keys work as they do in Helix. On top of them: Cmd+Shift+A Find Action,
+  Cmd+/ comment, Cmd+D duplicate line, Alt+Shift+Up/Down move line, Cmd+Alt+L
+  reformat, Cmd+S save, Cmd+W close, Cmd+F find, Cmd+K commit, Cmd+Shift+K push,
+  Cmd+T pull, Cmd+[ and Cmd+] switch files. They work in insert mode too.
+- Zellij doesn't pass Cmd keys on, so [a Hammerspoon script](./contrib/hammerspoon/init.lua)
+  writes them into the editor's pane while it has focus.
 
-Your question might already be answered on the [FAQ](https://github.com/helix-editor/helix/wiki/FAQ).
+## Building
 
-Discuss the project on the community [Matrix Space](https://matrix.to/#/#helix-community:matrix.org) (make sure to join `#helix-editor:matrix.org` if you're on a client that doesn't support Matrix Spaces yet).
+New here? [QUICKSTART.md](./QUICKSTART.md) (also as a [web page](https://mechanical-dance.github.io/parhelion/QUICKSTART.html)) covers install, the editing basics, the panels, themes, debugging and
+rust-analyzer on a large repo. No editor experience needed.
 
-# Credits
 
-Thanks to [@jakenvac](https://github.com/jakenvac) for designing the logo!
+From the repo root, run:
+
+```sh
+make
+```
+
+That builds and installs `ph` into `~/.cargo/bin` and links
+`~/.config/parhelion/runtime` to this checkout's `runtime/`, where the themes,
+grammars and queries live. It also fetches and builds the grammars, installs
+the language servers, linters and debugger you're missing (`make tools` on its
+own), and asks before installing lazygit and omp (`make panels`). It tells you
+if `~/.cargo/bin` is not on your PATH. `make update` pulls and rebuilds;
+`make uninstall` removes `ph` and the link.
+
+`ph` takes every Helix flag and argument unchanged (`ph --health`, `ph -c file`,
+`ph file:12:3`, and so on). Link `hx` to it if you want the old name:
+`ln -sf ph ~/.cargo/bin/hx`.
+
+The Git panel runs [lazygit](https://github.com/jesseduffield/lazygit) and the AI
+Chat panel runs [omp](https://omp.sh); everything else works without them.
+
+Settings live in `~/.config/parhelion/` (`config.toml`, `languages.toml`,
+`themes/`), in the same format as Helix's. A project's own `.helix/` folder works
+as it does in Helix.
+
+## Upstream
+
+Parhelion tracks [helix-editor/helix](https://github.com/helix-editor/helix).
+Its own code is in `helix-term/src/ide/`; changes to Helix's files are marked
+`// ph:`. For the editing model, keymap and language support, the
+[Helix documentation](https://docs.helix-editor.com/) applies as written.
+
+Licensed under the MPL-2.0, as Helix is. See [LICENSE](./LICENSE).
