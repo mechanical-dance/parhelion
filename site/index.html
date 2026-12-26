@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Parhelion: a terminal IDE built on Helix</title>
+<meta name="description" content="Parhelion is a fork of the Helix editor with a file tree, Git, a terminal, a problems list and an AI chat around the code.">
+<meta property="og:title" content="Parhelion">
+<meta property="og:description" content="A terminal IDE built on Helix.">
+<meta property="og:image" content="https://mechanical-dance.github.io/parhelion/media/main.png">
+<meta name="theme-color" content="#18222A">
+<link rel="icon" href="media/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="bar">
+  <a class="name" href="./"><img src="media/icon.svg" alt="" width="26" height="26">Parhelion</a>
+  <nav>
+    <a href="docs/quickstart.html">Quickstart</a>
+    <a href="docs/">Docs</a>
+    <a href="docs/keys.html">Keys</a>
+    <a href="https://github.com/mechanical-dance/parhelion">GitHub</a>
+  </nav>
+</header>
+
+<main>
+<section class="top">
+  <h1>A terminal IDE built on Helix</h1>
+  <p class="lead">Helix's modal editing, syntax trees and language servers, with a file tree, Git, a terminal, a problems list and an AI chat around your code.</p>
+  <p class="go"><a class="button" href="docs/quickstart.html">Get started</a> <a class="button quiet" href="docs/">Read the docs</a></p>
+  <img class="shot" src="media/tour.webp" width="1480" height="840" alt="Opening the file tree, a file and the terminal in Parhelion, and moving between the panels">
+</section>
+
+<section class="install">
+  <h2>Install</h2>
+<pre><code>git clone https://github.com/mechanical-dance/parhelion
+cd parhelion
+make</code></pre>
+  <p><code>make</code> builds the editor, <code>ph</code>, and installs what it works with if you don't have it: language servers, linters, a debugger, <a href="https://github.com/jesseduffield/lazygit">lazygit</a> and <a href="https://omp.sh">omp</a>. You need git, a C compiler and <a href="https://rustup.rs">rustup</a>. <a href="docs/install.html">Installing, in detail</a></p>
+</section>
+
+<section class="feature">
+  <div>
+    <h2>Panels that stay out of the way</h2>
+    <p>Files on the left, chat on the right, and Git, the log, the terminal and problems below. A function key opens each one. Drag a border or press <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+arrows to resize, and every project remembers its layout.</p>
+    <p><a href="docs/panels.html">About the panels</a></p>
+  </div>
+  <img class="shot" loading="lazy" src="media/resize.webp" width="1480" height="840" alt="Resizing the panels and terminal splits">
+</section>
+
+<section class="feature">
+  <div>
+    <h2>A real terminal</h2>
+    <p>Run your shell, your tests or any other terminal program beside the code. Open several by name, and split them with <kbd>Cmd</kbd>+<kbd>D</kbd>.</p>
+    <p><a href="docs/terminal.html">About the terminal</a></p>
+  </div>
+  <img class="shot" loading="lazy" src="media/terminal.webp" width="1480" height="840" alt="Running a project's tests in the terminal, then splitting it">
+</section>
+
+<section class="feature">
+  <div>
+    <h2>Over 200 themes, previewed live</h2>
+    <p><kbd>Space</kbd> <kbd>t</kbd> opens the list. The whole editor changes as you move through it, and the one you pick is there the next time you start.</p>
+    <p><a href="docs/themes.html">About themes</a></p>
+  </div>
+  <img class="shot" loading="lazy" src="media/themes.webp" width="1480" height="840" alt="Moving through the theme list while the editor previews each theme">
+</section>
+
+<section class="feature">
+  <div>
+    <h2>Git without leaving</h2>
+    <p>lazygit on <kbd>F2</kbd>, a log with the branch graph, and commit messages and pull requests that you write in the editor.</p>
+    <p><a href="docs/git.html">About Git</a></p>
+  </div>
+  <img class="shot" loading="lazy" src="media/git.png" width="1480" height="840" alt="lazygit in the Git panel">
+</section>
+
+<section class="cards">
+  <div>
+    <h2>Keys that work on a Mac</h2>
+    <p>Terminals keep most <kbd>Cmd</kbd> keys, and macOS keeps the function keys. Parhelion ships with a <a href="https://www.hammerspoon.org">Hammerspoon</a> script that hands them over while the editor has focus. We recommend it to everyone on macOS: run <code>make keys</code>, and change any key you like in one small file.</p>
+    <p><a href="docs/hammerspoon.html">Set up the keys</a></p>
+  </div>
+  <div>
+    <h2>An AI chat that sees your editor</h2>
+    <p><kbd>F5</kbd> opens omp, a coding agent. It can read your open files and problems, edit in place where <kbd>u</kbd> undoes it, and open a file to show you something. Use a hosted model or one that runs on your computer.</p>
+    <p><a href="docs/ai-chat.html">omp quickstart</a></p>
+  </div>
+</section>
+</main>
+
+<footer>
+  <p>Parhelion is a fork of <a href="https://helix-editor.com">Helix</a> and shares its license, the MPL-2.0. A parhelion, or sundog, is a bright spot beside the sun.</p>
+</footer>
+</body>
+</html>

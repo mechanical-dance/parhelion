@@ -1,0 +1,13 @@
+[book]
+title = "Parhelion"
+description = "Documentation for Parhelion, a terminal IDE built on Helix"
+language = "en"
+src = "src"
+
+[output.html]
+site-url = "/parhelion/docs/"
+default-theme = "navy"
+preferred-dark-theme = "navy"
+git-repository-url = "https://github.com/mechanical-dance/parhelion"
+edit-url-template = "https://github.com/mechanical-dance/parhelion/edit/main/site/docs/{path}"
+additional-css = ["parhelion.css"]

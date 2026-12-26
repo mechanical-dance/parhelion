@@ -1,0 +1,12 @@
+.navy {
+  --bg: #18222A; --fg: #D5DEE2; --links: #5DB8E0;
+  --sidebar-bg: #141D24; --sidebar-fg: #A3B3BB; --sidebar-active: #E6CF8C; --sidebar-non-existant: #546873;
+  --icons: #A3B3BB; --icons-hover: #D5DEE2; --inline-code-color: #7CCFB0;
+  --theme-popup-bg: #1F2C35; --theme-popup-border: #33444F; --theme-hover: #293A45;
+  --quote-bg: #1F2C35; --quote-border: #33444F;
+  --table-border-color: #33444F; --table-header-bg: #293A45; --table-alternate-bg: #1C2831;
+  --searchbar-bg: #1F2C35; --searchbar-fg: #D5DEE2; --searchbar-border-color: #33444F;
+}
+.content img { border: 1px solid var(--table-border-color); border-radius: 8px; }
+.content table { margin-left: 0; }
+kbd { white-space: nowrap; }
