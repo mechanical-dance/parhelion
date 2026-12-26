@@ -622,10 +622,11 @@ impl Frame {
 
     /// The terminal's cursor while the viewer has the keys: only in a search.
     pub(super) fn preview_cursor(&self) -> Option<(Option<Position>, CursorKind)> {
-        self.reading.then(|| match self.search_cursor {
-            Some(at) => (Some(at), CursorKind::Bar),
-            None => (None, CursorKind::Hidden),
-        })
+        let kind = match self.search_cursor {
+            Some(_) => CursorKind::Bar,
+            None => CursorKind::Hidden,
+        };
+        self.reading.then_some((self.search_cursor, kind))
     }
 }
 

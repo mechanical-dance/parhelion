@@ -172,6 +172,20 @@
 | `panel_edge_down` | Move the focused panel's edge down | normal: `` <S-C-down> ``, select: `` <S-C-down> ``, insert: `` <S-C-down> `` |
 | `theme_list` | Open the theme list | normal: `` <space>t ``, select: `` <space>t `` |
 | `copy_path` | Copy the file's path to the clipboard |  |
+| `find_action` | Search every command, with its key | normal: `` <Meta-A> ``, select: `` <Meta-A> ``, insert: `` <Meta-A> `` |
+| `markdown_view` | Read the file as rendered Markdown | normal: `` <space>m ``, select: `` <space>m `` |
+| `duplicate_line` | Duplicate the line | normal: `` <Meta-d> ``, select: `` <Meta-d> ``, insert: `` <Meta-d> `` |
+| `swap_line_up` | Move the line up | normal: `` <S-A-up> ``, select: `` <S-A-up> ``, insert: `` <S-A-up> `` |
+| `swap_line_down` | Move the line down | normal: `` <S-A-down> ``, select: `` <S-A-down> ``, insert: `` <S-A-down> `` |
+| `caret_word_left` | Move to the start of the word | insert: `` <A-b> `` |
+| `caret_word_right` | Move to the end of the word | insert: `` <A-f> `` |
+| `caret_line_start` | Move to the start of the line | insert: `` <C-a> `` |
+| `caret_line_end` | Move to the end of the line | insert: `` <C-e> `` |
+| `toggle_format_on_save` | Turn format on save on or off |  |
+| `toggle_soft_wrap` | Turn soft wrap on or off |  |
+| `toggle_inlay_hints` | Show or hide inlay hints |  |
+| `toggle_whitespace` | Show or hide whitespace |  |
+| `toggle_relative_numbers` | Switch relative line numbers on or off |  |
 | `goto_line_start` | Goto line start | normal: `` gh ``, `` <home> ``, select: `` gh ``, insert: `` <home> `` |
 | `goto_line_end` | Goto line end | normal: `` gl ``, `` <end> ``, select: `` gl `` |
 | `goto_column` | Goto column | normal: `` g\| `` |
@@ -244,7 +258,7 @@
 | `select_next_sibling` | Select next sibling in the syntax tree | normal: `` <A-n> ``, `` <A-right> ``, select: `` <A-n> ``, `` <A-right> `` |
 | `select_prev_sibling` | Select previous sibling the in syntax tree | normal: `` <A-p> ``, `` <A-left> ``, select: `` <A-p> ``, `` <A-left> `` |
 | `select_all_siblings` | Select all siblings of the current node | normal: `` <A-a> ``, select: `` <A-a> `` |
-| `select_all_children` | Select all children of the current node | normal: `` <A-I> ``, `` <S-A-down> ``, select: `` <A-I> ``, `` <S-A-down> `` |
+| `select_all_children` | Select all children of the current node | normal: `` <A-I> ``, select: `` <A-I> `` |
 | `jump_forward` | Jump forward on jumplist | normal: `` <C-i> ``, `` <tab> ``, select: `` <C-i> ``, `` <tab> `` |
 | `jump_backward` | Jump backward on jumplist | normal: `` <C-o> ``, select: `` <C-o> `` |
 | `save_selection` | Save current selection to jumplist | normal: `` <C-s> ``, select: `` <C-s> `` |
