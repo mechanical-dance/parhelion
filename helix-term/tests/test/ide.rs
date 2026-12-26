@@ -18,6 +18,7 @@ use tokio_stream::wrappers::UnboundedReceiverStream;
 use super::*;
 
 mod editing;
+mod folding;
 mod git;
 mod problems;
 mod terminal;
