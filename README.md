@@ -7,7 +7,8 @@ embedded terminal, git, a problems list, a project tree, and an AI chat that
 can see and edit what you have open.
 
 It is built directly on Helix, in Rust. Until December 2026 it was built on
-the Steel plugin branch; that version is on the branch `steel`.
+the Steel plugin branch; that version is in
+[parhelion-steel](https://github.com/mechanical-dance/parhelion-steel).
 
 ## What you get
 
