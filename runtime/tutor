@@ -15,9 +15,9 @@
         '           '|
 
 
-                 Welcome to the Helix tutorial!
+      Welcome to the tutorial for Parhelion, built on Helix!
+   Chapters 1 to 13 teach the editing keys, 14 to 16 the panels.
         Press the j key until you reach the introduction.
-
 
 
 =================================================================
@@ -1543,5 +1543,208 @@ letters! that is not good grammar. you can fix this.
 
 
 =================================================================
- This tutorial is still a work-in-progress.
- More sections are planned.
+=               CHAPTER 14.1 OPEN AND CLOSE PANELS              =
+=================================================================
+
+ The chapters so far work the same in Helix. From here on, it is
+ about what Parhelion adds: panels around the text you edit.
+
+ Each panel has a function key. On a Mac you may need to hold fn.
+
+   F1  Files       F3  Terminal    F5  AI Chat
+   F2  Git         F4  Problems    Shift-F2  Git log
+
+ The first press opens a panel and moves you into it. The second
+ press hides it and brings you back.
+
+ 1. Press F1. The project's files open on the left.
+ 2. Press F1 again to hide them.
+ 3. Press F4, then F4 again.
+
+ Note: Pressing the key of a panel that is open, but that you
+       aren't in, moves you into it.
+
+=================================================================
+=                CHAPTER 14.2 MOVE BETWEEN PANELS               =
+=================================================================
+
+ You can leave a panel open and go back to your text: click in
+ the text, or press Escape. In Git, the terminal and the chat,
+ Escape belongs to the program inside.
+
+ Cmd-Shift-] moves to the next panel and Cmd-Shift-[ to the
+ previous one. The editor is one of the stops.
+
+ 1. Press F1, then Escape. The files stay open.
+ 2. Press F4, then Escape.
+ 3. Press Cmd-Shift-] a few times and watch the light around the
+    panel you are in.
+ 4. Hide each panel: move into it and press its function key.
+
+ Note: Cmd keys need a terminal that passes them on. On macOS,
+       run make keys in Parhelion's folder: then they work in
+       every terminal, and F1 to F12 work without fn.
+
+
+=================================================================
+=                  CHAPTER 14.3 RESIZE A PANEL                  =
+=================================================================
+
+ Ctrl-Shift and an arrow key move the edge of the panel you are
+ in. You can also drag its border with the mouse.
+
+ 1. Press F1.
+ 2. Press Ctrl-Shift-Right a few times to make it wider.
+ 3. Press Ctrl-Shift-Left to make it narrower.
+ 4. Press F1 to hide it.
+
+ Parhelion remembers the open panels and their sizes for each
+ project.
+
+
+
+
+
+
+
+
+=================================================================
+=                 CHAPTER 14.4 FIND ANY COMMAND                 =
+=================================================================
+
+ You don't have to remember any of these keys. Press space ? for
+ a list of every command, with its keys.
+
+ 1. Press space ? and type fold.
+ 2. Press Escape to close the list.
+
+
+
+
+
+
+
+
+
+
+
+
+
+=================================================================
+=                 CHAPTER 15.1 USE THE TERMINAL                 =
+=================================================================
+
+ F3 opens a terminal with your own shell. Every key you type goes
+ to it, Escape too.
+
+ 1. Press F3.
+ 2. Type ls and press enter.
+ 3. Press F3 to come back here. The shell keeps running.
+
+ Type :term and a command to run that in a terminal of its own.
+
+ 4. Type :term git status and press enter.
+ 5. When it has finished, press enter to close it.
+ 6. If you are still in the terminal panel, press F3.
+
+
+
+
+
+
+=================================================================
+=                CHAPTER 15.2 SPLIT THE TERMINAL                =
+=================================================================
+
+ Inside the terminal, Cmd-d splits it to the right and
+ Cmd-Shift-d splits it below. Cmd-] and Cmd-[ move between the
+ splits, and Cmd-w closes the one you are in.
+
+ 1. Press F3, then Cmd-d. There are two shells side by side.
+ 2. Press Cmd-[ to go to the first one.
+ 3. Press Ctrl-Shift-Right to move the line between them. You can
+    also drag it.
+ 4. Press Cmd-w to close this one.
+ 5. Press F3 to come back.
+
+ Note: Outside the terminal, Cmd-d duplicates a line.
+
+
+
+
+
+
+=================================================================
+=                     CHAPTER 16.1 FOLD CODE                    =
+=================================================================
+
+ A small mark beside a line number shows a block that can fold.
+ Click it, or use z and a letter:
+
+   z a  fold or expand       z M  fold everything
+                             z R  expand everything
+
+ 1. Move to the line that starts with def.
+ 2. Press z a to fold it, then z a again to expand it.
+
+ def greet(name):
+     message = "Hello, " + name
+     print(message)
+     return message
+
+
+
+
+
+=================================================================
+=                  CHAPTER 16.2 CHOOSE A THEME                  =
+=================================================================
+
+ Space t lists the themes. The editor changes as you move through
+ the list. Enter keeps a theme and Escape goes back to yours.
+
+ 1. Press space t.
+ 2. Press the down key a few times.
+ 3. Press Escape, or enter if you found one you like.
+
+
+
+
+
+
+
+
+
+
+
+
+=================================================================
+=                    CHAPTERS 14 TO 16 RECAP                    =
+=================================================================
+
+ * A function key opens a panel, and hides it when you are in it.
+
+ * Cmd-Shift-] and Cmd-Shift-[ move between the panels.
+
+ * Ctrl-Shift and the arrow keys resize the panel you are in.
+
+ * F3 is your shell. Cmd-d and Cmd-Shift-d split it.
+
+ * z a folds and expands a block.
+
+ * Space t lists the themes, and space ? every command.
+
+
+
+
+
+
+
+=================================================================
+ That was the tutorial. Type :q! and press enter to leave.
+
+ Parhelion's documentation, with every key:
+ https://mechanical-dance.github.io/parhelion/docs/
+
+ Helix's documentation, for more about editing:
+ https://docs.helix-editor.com/

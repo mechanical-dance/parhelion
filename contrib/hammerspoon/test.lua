@@ -13,6 +13,7 @@ local function start(new, config)
   for name, code in pairs(codes) do map[code] = name end
   hs = {
     printf = function(f, ...) logged[#logged + 1] = f:format(...) end,
+    alert = { show = function() end },
     keycodes = { map = map },
     timer = { doEvery = function() end },
     application = { frontmostApplication = function()

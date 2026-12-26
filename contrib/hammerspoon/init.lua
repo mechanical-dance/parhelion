@@ -184,6 +184,7 @@ if hs.fs.attributes(CONFIG) then
     for from, to in pairs(own.keys or {}) do route(from, to) end
   else
     hs.printf("Parhelion: %s has a mistake, so the default keys apply: %s", CONFIG, tostring(own))
+    hs.alert.show("Parhelion's own keys have a mistake: see the Hammerspoon console", 6)
   end
 end
 
