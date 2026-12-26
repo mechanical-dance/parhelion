@@ -419,7 +419,9 @@ impl Panel for Terminal {
     fn command(&mut self, name: &str, editor: &mut Editor) {
         let n = self.programs.len();
         match name {
-            _ if n == 0 => editor.set_status("No terminal is open"),
+            "close" if n == 0 => editor.set_status("No terminal is open"),
+            // Going to the next one has just opened the panel, which starts the first.
+            _ if n == 0 => {}
             "next" => self.select((self.current + 1) % n),
             "previous" => self.select((self.current + n - 1) % n),
             "close" => self.remove(self.current),

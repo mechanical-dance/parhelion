@@ -482,6 +482,11 @@ async fn what_a_command_said_stays_until_it_is_dismissed() -> anyhow::Result<()>
     ph.keys("<ret>").await;
     wait_until(&mut ph, "the panel to close", |ph| !ph.shows("F3 Terminal")).await;
 
+    // The shell gets the line with its quoting. As for `:sh`, `%` starts Helix's expansions.
+    ph.command("term echo \"two  spaces\" +%%s $((6*7))").await;
+    wait_for(&mut ph, "two  spaces +%s 42").await;
+    ph.command("term-close").await;
+
     ph.command("term exit 3").await;
     wait_for(&mut ph, "[exit 3 · enter closes]").await;
     ph.command("term /no/such/program").await;

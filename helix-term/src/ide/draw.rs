@@ -184,10 +184,10 @@ impl Frame {
         let Some(fit) = super::tabs::fit(&widths, current, end.saturating_sub(start)) else {
             // No room for a name: which one of how many, over the end of the row.
             let label = format!(" {}/{} ", current + 1, names.len());
-            let from = end.saturating_sub(width(&label)).max(row.x);
-            p.put(from, row.y, end, &label, text(look.text, true));
+            let from = row.right().saturating_sub(width(&label)).max(row.x);
+            p.put(from, row.y, row.right(), &label, text(look.text, true));
             let next = Hit::Tab(panel, (current + 1) % names.len());
-            let area = Rect::new(from, row.y, end.saturating_sub(from), 1);
+            let area = Rect::new(from, row.y, row.right() - from, 1);
             // In front of the panel name it may cover.
             self.hits.insert(first_hit, (area, next));
             return;
