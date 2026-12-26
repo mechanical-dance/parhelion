@@ -1280,7 +1280,8 @@ pub struct Editor {
     pub language_servers: helix_lsp::Registry,
     pub diagnostics: Diagnostics,
     // ph:
-    /// Counts the changes to `diagnostics`, so that what is made from them can be kept.
+    /// Counts the changes to `diagnostics` of files that aren't open, so that what is made from
+    /// them can be kept.
     pub diagnostics_generation: u64,
     pub diff_providers: DiffProviderRegistry,
 

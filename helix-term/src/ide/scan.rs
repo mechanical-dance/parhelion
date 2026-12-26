@@ -9,7 +9,7 @@ use std::{
     collections::{BTreeMap, BTreeSet, HashSet},
     path::{Path, PathBuf},
     sync::{
-        atomic::{AtomicUsize, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
         Arc,
     },
     time::{Duration, SystemTime},
@@ -32,6 +32,8 @@ pub const MAX_FILES: usize = 5000;
 const MAX_SIZE: u64 = 1024 * 1024;
 /// How many files one server has open at once.
 const AT_ONCE: usize = 4;
+/// After this many batches in a row without any answer a server isn't asked further.
+const MAX_LATE: usize = 2;
 
 /// One thing a server said about a file.
 #[derive(Clone)]
@@ -70,11 +72,14 @@ pub struct Scan {
     pub root: PathBuf,
     state: Arc<Mutex<State>>,
     task: Option<JoinHandle<()>>,
+    /// Ends the search for files, which can't be aborted and which quitting waits for.
+    given_up: Arc<AtomicBool>,
 }
 
 impl Drop for Scan {
     /// Giving a scan up closes what it had open at the servers.
     fn drop(&mut self) {
+        self.given_up.store(true, Ordering::Relaxed);
         if let Some(task) = &self.task {
             task.abort();
         }
@@ -114,6 +119,7 @@ impl Scan {
                 root,
                 state,
                 task: None,
+                given_up: Default::default(),
             };
         }
         let clients: Vec<Arc<Client>> = editor
@@ -123,11 +129,19 @@ impl Scan {
             .cloned()
             .collect();
         let loader = editor.syn_loader.load_full();
-        let task = tokio::spawn(run(root.clone(), clients, loader, state.clone()));
+        let given_up = Arc::new(AtomicBool::new(false));
+        let task = tokio::spawn(run(
+            root.clone(),
+            clients,
+            loader,
+            state.clone(),
+            given_up.clone(),
+        ));
         Self {
             root,
             state,
             task: Some(task),
+            given_up,
         }
     }
 
@@ -193,7 +207,12 @@ fn server_for<'a>(clients: &'a [Arc<Client>], name: &str, path: &Path) -> Option
 }
 
 /// Which files of the project each server takes. Ignored and hidden files are left alone.
-fn plan(root: &Path, clients: &[Arc<Client>], loader: &syntax::Loader) -> Plan {
+fn plan(
+    root: &Path,
+    clients: &[Arc<Client>],
+    loader: &syntax::Loader,
+    given_up: &AtomicBool,
+) -> Plan {
     let mut plan = Plan::default();
     let walk = ignore::WalkBuilder::new(root)
         .require_git(false)
@@ -201,6 +220,9 @@ fn plan(root: &Path, clients: &[Arc<Client>], loader: &syntax::Loader) -> Plan {
         .sort_by_file_path(Path::cmp)
         .build();
     for entry in walk.flatten() {
+        if given_up.load(Ordering::Relaxed) {
+            break;
+        }
         if !entry.file_type().is_some_and(|t| t.is_file()) {
             continue;
         }
@@ -253,8 +275,10 @@ async fn run(
     clients: Vec<Arc<Client>>,
     loader: Arc<syntax::Loader>,
     state: Arc<Mutex<State>>,
+    given_up: Arc<AtomicBool>,
 ) {
-    let planned = tokio::task::spawn_blocking(move || plan(&root, &clients, &loader)).await;
+    let search = move || plan(&root, &clients, &loader, &given_up);
+    let planned = tokio::task::spawn_blocking(search).await;
     let Ok(plan) = planned else {
         state.lock().finished = true;
         return;
@@ -314,19 +338,31 @@ async fn ask(job: Job, state: &Mutex<State>) {
     let answered = AtomicUsize::new(0);
     // A batch at a time: a server may give up its answers when a file is opened or closed.
     let sweep = async {
+        let mut late = 0;
         for batch in files.chunks(AT_ONCE) {
             let answers = ask_batch(client.clone(), batch.to_vec()).await;
+            let gone = answers.iter().any(|(_, a)| matches!(a, Answer::Gone));
+            let silent = answers.iter().all(|(_, a)| matches!(a, Answer::Late));
+            late = if silent { late + 1 } else { 0 };
             let mut s = state.lock();
             for (path, answer) in answers {
                 match answer {
-                    Some(found) if !found.is_empty() => {
+                    Answer::Said(found) if !found.is_empty() => {
                         s.files.entry(path).or_default().extend(found);
                     }
-                    Some(_) => {}
-                    None => s.failed += 1,
+                    Answer::Said(_) => {}
+                    _ => s.failed += 1,
                 }
                 answered.fetch_add(1, Ordering::Relaxed);
                 s.done += 1;
+            }
+            // Asking on would take as long again for every batch.
+            if gone || late == MAX_LATE {
+                let left = files.len() - answered.swap(files.len(), Ordering::Relaxed);
+                s.failed += left;
+                s.done += left;
+                s.change += 1;
+                return;
             }
             s.change += 1;
             drop(s);
@@ -379,6 +415,16 @@ async fn ask(job: Job, state: &Mutex<State>) {
     s.change += 1;
 }
 
+/// What came of asking about a file.
+enum Answer<T> {
+    Said(T),
+    None,
+    /// Nothing within the time a request may take.
+    Late,
+    /// The server has ended. What it is asked from then on is never answered.
+    Gone,
+}
+
 /// A file a server was shown for the length of a batch.
 struct Borrowed(Arc<Client>, lsp::Url);
 
@@ -388,24 +434,23 @@ impl Drop for Borrowed {
     }
 }
 
-/// What the server says about some files: none for a file it wouldn't say anything about. The
-/// files are all shown before the first question, and closed after the last answer.
+/// What the server says about some files. The files are all shown before the first question, and closed after the last answer.
 async fn ask_batch(
     client: Arc<Client>,
     batch: Vec<(PathBuf, String)>,
-) -> Vec<(PathBuf, Option<Vec<Found>>)> {
+) -> Vec<(PathBuf, Answer<Vec<Found>>)> {
     let mut held = Vec::new();
     let mut shown = Vec::new();
     let mut answers = Vec::new();
     for (path, language) in batch {
         let bytes = tokio::fs::read(&path).await.ok();
         let (Some(bytes), Ok(uri)) = (bytes, lsp::Url::from_file_path(&path)) else {
-            answers.push((path, None));
+            answers.push((path, Answer::None));
             continue;
         };
         let text = String::from_utf8(bytes).ok();
         let Some(text) = text.filter(|t| !t.contains('\0')) else {
-            answers.push((path, Some(Vec::new())));
+            answers.push((path, Answer::Said(Vec::new())));
             continue;
         };
         let rope = Rope::from(text.as_str());
@@ -418,8 +463,12 @@ async fn ask_batch(
     let asked = shown.into_iter().map(|(path, uri, text)| {
         let client = client.clone();
         async move {
-            let items = pull(&client, uri).await;
-            let answer = items.map(|items| found(&client, items, Some(&text)));
+            let answer = match pull(&client, uri).await {
+                Answer::Said(items) => Answer::Said(found(&client, items, Some(&text))),
+                Answer::None => Answer::None,
+                Answer::Late => Answer::Late,
+                Answer::Gone => Answer::Gone,
+            };
             (path, answer)
         }
     });
@@ -428,23 +477,30 @@ async fn ask_batch(
     answers
 }
 
-async fn pull(client: &Client, uri: lsp::Url) -> Option<Vec<lsp::Diagnostic>> {
+async fn pull(client: &Client, uri: lsp::Url) -> Answer<Vec<lsp::Diagnostic>> {
     for attempt in 1..=5 {
         let id = lsp::TextDocumentIdentifier::new(uri.clone());
-        match client.text_document_diagnostic(id, None)?.await {
+        let Some(request) = client.text_document_diagnostic(id, None) else {
+            return Answer::None;
+        };
+        match request.await {
             Ok(lsp::DocumentDiagnosticReportResult::Report(
                 lsp::DocumentDiagnosticReport::Full(report),
-            )) => return Some(report.full_document_diagnostic_report.items),
-            Ok(_) => return Some(Vec::new()),
+            )) => return Answer::Said(report.full_document_diagnostic_report.items),
+            Ok(_) => return Answer::Said(Vec::new()),
             // "Content modified" and "server cancelled": ask again in a moment.
             Err(helix_lsp::Error::Rpc(err)) if matches!(err.code.code(), -32802 | -32801) => {
                 tokio::time::sleep(Duration::from_millis(200 * attempt)).await;
             }
             Err(err) => {
                 log::info!("{} on {uri}: {err}", client.name());
-                return None;
+                return match err {
+                    helix_lsp::Error::StreamClosed => Answer::Gone,
+                    helix_lsp::Error::Timeout(_) => Answer::Late,
+                    _ => Answer::None,
+                };
             }
         }
     }
-    None
+    Answer::None
 }

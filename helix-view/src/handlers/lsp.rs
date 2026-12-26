@@ -353,7 +353,10 @@ impl Editor {
             }
         }
 
-        self.diagnostics_generation += 1; // ph:
+        // ph:
+        if doc.is_none() {
+            self.diagnostics_generation += 1;
+        }
         let diagnostics = diagnostics.into_iter().map(|d| (d, provider.clone()));
 
         // Insert the original lsp::Diagnostics here because we may have no open document

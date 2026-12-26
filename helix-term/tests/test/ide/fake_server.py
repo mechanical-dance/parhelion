@@ -10,6 +10,9 @@ the files it has been shown:
   workspace  answers for every file at once, and never for one
   held       offers to answer for every file, and never does
   stuck      never answers
+  crash      dies of the first question about a file whose name starts with "x"
+
+With "dead" it doesn't even start.
 """
 
 import json
@@ -23,7 +26,11 @@ documents = {}
 quiet = sys.argv[1:] == ["quiet"]
 # With "slow" it takes its time to start, and says everything twice.
 slow = sys.argv[1:] == ["slow"]
-asked = sys.argv[1] if sys.argv[1:] in (["pull"], ["workspace"], ["held"], ["stuck"]) else None
+asked = next(
+    (a for a in sys.argv[1:] if a in ("pull", "workspace", "held", "stuck", "crash")), None
+)
+if sys.argv[1:] == ["dead"]:
+    sys.exit(1)
 # Where it writes down what it was shown and told, for the tests to read.
 root = None
 
@@ -165,7 +172,9 @@ while True:
         note("close", uri)
     elif method == "textDocument/diagnostic":
         uri = params["textDocument"]["uri"]
-        if asked in ("pull", "held"):
+        if asked == "crash" and uri.rsplit("/", 1)[-1].startswith("x"):
+            sys.exit(1)
+        if asked in ("pull", "held", "crash"):
             send({"id": number, "result": report(uri, documents.get(uri, ""))})
     elif method == "workspace/diagnostic":
         note("workspace")

@@ -5,6 +5,7 @@ use std::{
     collections::{BTreeMap, HashSet},
     path::{Path, PathBuf},
     rc::Rc,
+    time::{Duration, Instant},
 };
 
 use helix_core::{
@@ -68,6 +69,27 @@ struct File {
     path: Option<PathBuf>,
     /// By type, then line.
     problems: Vec<Problem>,
+    /// How wide its widest `line:column` is.
+    wide: u16,
+}
+
+impl File {
+    fn new(
+        doc: Option<DocumentId>,
+        name: String,
+        path: Option<PathBuf>,
+        mut problems: Vec<Problem>,
+    ) -> Self {
+        problems.sort_by_key(|p| (p.rank, p.line, p.column));
+        let wide = problems.iter().map(|p| width(&place(p))).max().unwrap_or(0);
+        Self {
+            doc,
+            name,
+            path,
+            problems,
+            wide,
+        }
+    }
 }
 
 fn one_line(message: &str) -> String {
@@ -132,21 +154,17 @@ fn unopened(editor: &Editor, scan: &Scan) -> Vec<File> {
                         })
                 })
                 .collect();
-            File {
-                doc: None,
-                name: helix_stdx::path::get_relative_path(path)
-                    .display()
-                    .to_string(),
-                path: Some(path.into()),
-                problems,
-            }
+            let name = helix_stdx::path::get_relative_path(path)
+                .display()
+                .to_string();
+            File::new(None, name, Some(path.into()), problems)
         })
         .collect()
 }
 
-/// Every file that has something to say, by name: the open ones, and with a scan the others.
-fn collect(editor: &Editor, scan: Option<&Scan>) -> Vec<File> {
-    let mut files: Vec<File> = editor
+/// The open files that have something to say.
+fn open(editor: &Editor) -> impl Iterator<Item = File> + '_ {
+    editor
         .documents()
         .filter(|doc| !doc.diagnostics().is_empty())
         .map(|doc| {
@@ -171,38 +189,32 @@ fn collect(editor: &Editor, scan: Option<&Scan>) -> Vec<File> {
                 || helix_view::document::SCRATCH_BUFFER_NAME.into(),
                 |p| p.display().to_string(),
             );
-            File {
-                doc: Some(doc.id()),
-                name,
-                path: doc.path().map(Into::into),
-                problems,
-            }
+            File::new(Some(doc.id()), name, doc.path().map(Into::into), problems)
         })
-        .collect();
-    if let Some(scan) = scan {
-        files.extend(unopened(editor, scan));
-    }
-    for file in &mut files {
-        file.problems.sort_by_key(|p| (p.rank, p.line, p.column));
-    }
-    files.sort_by(|a, b| (&a.name, a.doc).cmp(&(&b.name, b.doc)));
-    files
 }
 
-/// The list as it was last made, and what it is made from. It may hold thousands of problems.
-#[derive(Default)]
+/// Every file that has something to say, by name.
 struct List {
-    files: Vec<File>,
+    files: Vec<Rc<File>>,
     total: usize,
     /// How wide the widest `line:column` is.
     wide: u16,
 }
 
+/// The project's files that aren't open, as last put together, and from what. There may be
+/// thousands, so this isn't done again for every key that is typed.
+struct Others {
+    files: Vec<Rc<File>>,
+    from: From,
+    at: Instant,
+    took: Duration,
+}
+
 #[derive(PartialEq)]
-struct Made {
+struct From {
     diagnostics: u64,
-    scan: Option<u64>,
-    open: Vec<(DocumentId, i32, usize, Option<PathBuf>)>,
+    scan: u64,
+    open: Vec<PathBuf>,
 }
 
 fn place(problem: &Problem) -> String {
@@ -261,7 +273,7 @@ enum Selected {
     Problem(Group, (usize, usize), String),
 }
 
-fn rows<'a>(files: &'a [File], folded: &HashSet<Group>) -> Vec<Row<'a>> {
+fn rows<'a>(files: &'a [Rc<File>], folded: &HashSet<Group>) -> Vec<Row<'a>> {
     let mut rows = Vec::new();
     for file in files {
         let open = !folded.contains(&group_file(file));
@@ -317,10 +329,11 @@ enum Do {
 pub struct Problems {
     /// Set while the whole project is listed.
     scan: Option<Scan>,
-    list: Rc<List>,
-    made: Option<Made>,
-    /// The word in the title row.
-    note: String,
+    others: Option<Others>,
+    /// How many problems are listed, while the project is.
+    total: usize,
+    /// The words in the title row.
+    note: Option<String>,
     /// The row that is selected, by number and by what it is.
     at: usize,
     selected: Option<Selected>,
@@ -347,34 +360,56 @@ impl Problems {
         self.at
     }
 
-    /// The list, made again only when something it shows may have changed.
-    fn list(&mut self, editor: &Editor) -> Rc<List> {
-        let made = Made {
+    /// What there is to list now.
+    fn list(&mut self, editor: &Editor) -> List {
+        let mut files: Vec<_> = open(editor).map(Rc::new).collect();
+        files.extend(self.others(editor).iter().cloned());
+        files.sort_by(|a, b| (&a.name, a.doc).cmp(&(&b.name, b.doc)));
+        List {
+            total: files.iter().map(|f| f.problems.len()).sum(),
+            wide: files.iter().map(|f| f.wide).max().unwrap_or(0),
+            files,
+        }
+    }
+
+    fn others(&mut self, editor: &Editor) -> &[Rc<File>] {
+        let Some(scan) = &self.scan else {
+            return &[];
+        };
+        let (change, finished) = {
+            let s = scan.state();
+            (s.change, s.finished)
+        };
+        let from = From {
             diagnostics: editor.diagnostics_generation,
-            scan: self.scan.as_ref().map(|s| s.state().change),
+            scan: change,
             open: editor
                 .documents()
-                .map(|d| {
-                    let path = d.path().map(|p| p.to_path_buf());
-                    (d.id(), d.version(), d.diagnostics().len(), path)
-                })
+                .filter_map(|d| d.path().map(Into::into))
                 .collect(),
         };
-        if self.made.as_ref() != Some(&made) {
-            let files = collect(editor, self.scan.as_ref());
-            let all = || files.iter().flat_map(|f| &f.problems);
-            let wide = all().map(|p| width(&place(p))).max().unwrap_or(0);
-            let total = all().count();
-            self.list = Rc::new(List { files, total, wide });
-            self.made = Some(made);
+        let fresh = self.others.as_ref().is_some_and(|o| {
+            // While answers come in, most of the time is for whoever is typing.
+            let soon = !finished && o.from.open == from.open && o.at.elapsed() < o.took * 10;
+            o.from == from || soon
+        });
+        if !fresh {
+            let start = Instant::now();
+            let files = unopened(editor, scan).into_iter().map(Rc::new).collect();
+            self.others = Some(Others {
+                files,
+                from,
+                at: Instant::now(),
+                took: start.elapsed(),
+            });
         }
-        self.list.clone()
+        self.others.as_ref().map_or(&[], |o| &o.files)
     }
 
     fn set_scan(&mut self, scan: Option<Scan>) {
         self.scan = scan;
         // A new scan counts from nothing again.
-        self.made = None;
+        self.others = None;
     }
 
     fn select(&mut self, editor: &Editor, at: impl FnOnce(usize, usize) -> usize) {
@@ -409,7 +444,7 @@ impl Problems {
         let rows = rows(files, &self.folded);
         let at = self.find(&rows);
         let here = rows.get(at).map(|row| group_file(row.file()));
-        let all: Vec<Group> = files.iter().map(group_file).collect();
+        let all: Vec<Group> = files.iter().map(|f| group_file(f)).collect();
         if all.iter().all(|g| self.folded.contains(g)) {
             self.folded.clear();
         } else {
@@ -503,7 +538,15 @@ impl Problems {
             .unwrap_or_default();
         let mut given: Vec<(DiagnosticProvider, Vec<lsp::Diagnostic>)> = Vec::new();
         let found: Vec<scan::Found> = scan.state().files.get(path).cloned().unwrap_or_default();
-        for f in found.into_iter().filter(|f| !have.contains(&f.provider)) {
+        // A server that has gone since would never take back what it said.
+        let here = |f: &scan::Found| {
+            let id = f.provider.language_server_id();
+            id.is_some_and(|id| editor.language_servers.get_by_id(id).is_some())
+        };
+        for f in found
+            .into_iter()
+            .filter(|f| here(f) && !have.contains(&f.provider))
+        {
             match given.iter_mut().find(|(p, _)| *p == f.provider) {
                 Some((_, all)) => all.push(f.diagnostic),
                 None => given.push((f.provider, vec![f.diagnostic])),
@@ -515,25 +558,22 @@ impl Problems {
     }
 
     /// The word in the title row: what is listed, and how far the scan is.
-    fn title(&self, editor: &Editor) -> String {
+    fn title(&self, editor: &Editor) -> Option<String> {
         let Some(scan) = &self.scan else {
             let n: usize = editor.documents().map(|d| d.diagnostics().len()).sum();
-            return match n {
-                0 => "open files".into(),
-                n => format!("{n} in open files"),
-            };
+            return (n > 0).then(|| n.to_string());
         };
         let s = scan.state();
         if s.refused {
-            return "project".into();
+            return Some("project".into());
         }
         if !s.finished {
-            return match (s.done * 100).checked_div(s.total) {
+            return Some(match (s.done * 100).checked_div(s.total) {
                 Some(percent) => format!("project, scanning {percent}%"),
                 None => "project, scanning".into(),
-            };
+            });
         }
-        let mut note = format!("{} in project", self.list.total);
+        let mut note = format!("{} in project", self.total);
         if s.stale {
             note.push_str(", out of date");
         }
@@ -546,7 +586,7 @@ impl Problems {
         if !s.unasked.is_empty() {
             note.push_str(&format!(", {} not asked", s.unasked.join(" and ")));
         }
-        note
+        Some(note)
     }
 
     fn nothing(&self) -> &'static str {
@@ -586,7 +626,7 @@ impl Problems {
         }
     }
 
-    fn items(&self, files: &[File]) -> Vec<Item> {
+    fn items(&self, files: &[Rc<File>]) -> Vec<Item> {
         let rows = rows(files, &self.folded);
         let fold = |open: bool| Item::panel(if open { "Fold" } else { "Unfold" }, "tab", "fold");
         let fix_file = Item::panel("Fix all in this file", "f", "fix_file");
@@ -643,11 +683,11 @@ impl Panel for Problems {
         Side::Bottom
     }
     fn note(&self) -> Option<String> {
-        Some(self.note.clone())
+        self.note.clone()
     }
     fn update(&mut self, editor: &Editor) {
         if self.scan.is_some() {
-            self.list(editor);
+            self.total = self.list(editor).total;
         }
         self.note = self.title(editor);
     }

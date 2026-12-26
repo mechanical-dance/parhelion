@@ -95,6 +95,27 @@ fn server() -> helix_core::syntax::Loader {
         roots = [".phroot"]
         language-servers = ["ph-stuck"]
 
+        [language-server.ph-crash]
+        command = "python3"
+        args = [{0:?}, "crash"]
+
+        [[language]]
+        name = "phcrash"
+        scope = "source.phcrash"
+        file-types = ["phcrash"]
+        roots = [".phroot"]
+        language-servers = ["ph-crash"]
+
+        [language-server.ph-dead]
+        command = "python3"
+        args = [{0:?}, "dead"]
+
+        [[language]]
+        name = "phdead"
+        scope = "source.phdead"
+        file-types = ["phdead"]
+        language-servers = ["ph-dead"]
+
         [language-server.ph-push]
         command = "python3"
         args = [{0:?}]
@@ -595,6 +616,27 @@ impl Project {
             .collect()
     }
 
+    /// Whether a file has been opened and never closed. Helix may open one twice while its server
+    /// starts.
+    fn kept(&self, about: &str) -> bool {
+        let log = self.log(about);
+        !log.is_empty() && log.iter().all(|l| l == "open")
+    }
+
+    /// Wait until the server has written this down about a file, and nothing else.
+    async fn logged(&mut self, about: &str, what: &[&str]) {
+        let from = Instant::now();
+        while self.log(about) != what {
+            assert!(
+                from.elapsed() < Duration::from_secs(15),
+                "{about}: {:?}, not {what:?}",
+                self.log(about)
+            );
+            tokio::time::sleep(Duration::from_millis(30)).await;
+            self.ph.keys("<F12>").await;
+        }
+    }
+
     /// Room for the whole list.
     async fn tall(&mut self) {
         self.ph.keys("<F4>").await;
@@ -616,11 +658,7 @@ async fn p_scans_the_project_and_goes_back() -> anyhow::Result<()> {
     project.ph.see("●1").await;
     project.tall().await;
     let ph = &mut project.ph;
-    assert!(
-        ph.shows("F4 Problems 1 in open files"),
-        "{}",
-        ph.screen().join("\n")
-    );
+    assert!(ph.shows("F4 Problems 1 "), "{}", ph.screen().join("\n"));
     assert!(ph.shows("p whole project"));
     assert!(!ph.shows("b.phpull"));
     // Nothing is looked at until asked.
@@ -641,7 +679,7 @@ async fn p_scans_the_project_and_goes_back() -> anyhow::Result<()> {
     // Shown and taken back; what the editor has open is left alone.
     assert_eq!(project.log("b.phpull"), ["open", "close"]);
     assert_eq!(project.log("c.phpull"), ["open", "close"]);
-    assert_eq!(project.log("a.phpull"), ["open"]);
+    assert!(project.kept("a.phpull"));
     assert_eq!(project.log("ignored.phpull"), Vec::<String>::new());
     assert_eq!(
         project.ph.app.editor.documents().count(),
@@ -651,7 +689,7 @@ async fn p_scans_the_project_and_goes_back() -> anyhow::Result<()> {
 
     let ph = &mut project.ph;
     ph.keys("p").await;
-    assert!(ph.shows("Problems 1 in open files"));
+    assert!(ph.shows("Problems 1 ") && !ph.shows("in project"));
     assert!(!ph.shows("b.phpull"));
     Ok(())
 }
@@ -744,7 +782,7 @@ async fn a_scan_blocks_nothing_and_can_be_given_up() -> anyhow::Result<()> {
     ph.keys("<esc>ityped <esc>").await;
     assert!(ph.text().starts_with("typed one"));
     ph.keys("<F4>p").await;
-    assert!(ph.shows("open files") && !ph.shows("scanning"));
+    assert!(ph.shows("p whole project") && !ph.shows("scanning"));
     for _ in 0..100 {
         if project.log("b.phstuck").len() == 2 {
             break;
@@ -752,7 +790,92 @@ async fn a_scan_blocks_nothing_and_can_be_given_up() -> anyhow::Result<()> {
         tokio::time::sleep(Duration::from_millis(30)).await;
     }
     assert_eq!(project.log("b.phstuck"), ["open", "close"]);
-    assert_eq!(project.log("a.phstuck"), ["open"]);
+    assert!(project.kept("a.phstuck"));
+    Ok(())
+}
+
+/// The scan has every file open at the server here, and the server never answers.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_editor_takes_files_over_from_a_scan() -> anyhow::Result<()> {
+    let files = [
+        ("a.phstuck", "one\n"),
+        ("b.phstuck", "two\n"),
+        ("c.phstuck", "three\n"),
+    ];
+    let mut project = folder(&files).await;
+    project.ph.see("ph-stuck ok").await;
+    project.tall().await;
+    let there = |name: &str| project.dir.path().join(name).display().to_string();
+    let (b, d) = (there("b.phstuck"), there("d.phstuck"));
+    let ph = &mut project.ph;
+    ph.keys("p").await;
+    ph.see("project, scanning 0%").await;
+    project.logged("c.phstuck", &["open"]).await;
+
+    // Opened, changed, saved and closed again, all while the scan goes on.
+    let ph = &mut project.ph;
+    ph.keys(&format!("<esc>:open {b}<ret>ix<esc>:w<ret>")).await;
+    project
+        .logged("b.phstuck", &["open", "close", "open"])
+        .await;
+    // Renamed: closed under the old name, open under the new one.
+    project.ph.keys(&format!(":move {d}<ret>")).await;
+    project
+        .logged("b.phstuck", &["open", "close", "open", "close"])
+        .await;
+    project.logged("d.phstuck", &["open"]).await;
+
+    // Giving the scan up closes what only the scan had.
+    project.ph.keys("<F4>p").await;
+    project.logged("c.phstuck", &["open", "close"]).await;
+    assert_eq!(project.log("d.phstuck"), ["open"]);
+    assert!(project.kept("a.phstuck"));
+    assert_eq!(project.log("b.phstuck").len(), 4);
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_server_that_dies_or_restarts_during_a_scan() -> anyhow::Result<()> {
+    let names: Vec<String> = (0..30).map(|i| format!("x{i:02}.phcrash")).collect();
+    let mut files = vec![("a.phcrash", "bad\n")];
+    files.extend(names.iter().map(|name| (name.as_str(), "bad\n")));
+    let mut project = folder(&files).await;
+    project.ph.see("ph-crash ok").await;
+    project.tall().await;
+    let ph = &mut project.ph;
+    ph.keys("p").await;
+    ph.see("in project, some unanswered").await;
+    // The bar doesn't go on saying that it is fine.
+    ph.gone("ph-crash ok").await;
+
+    let mut project = folder(&[("a.phstuck", "one\n"), ("b.phstuck", "two\n")]).await;
+    project.ph.see("ph-stuck ok").await;
+    project.tall().await;
+    project.ph.keys("p").await;
+    project.logged("b.phstuck", &["open"]).await;
+    project.ph.keys("<esc>:lsp-restart<ret>").await;
+    // The new server isn't shown what the scan had open.
+    project.ph.see("some unanswered").await;
+    project.ph.see("ph-stuck ok").await;
+    assert_eq!(
+        project
+            .log("b.phstuck")
+            .iter()
+            .filter(|l| *l == "open")
+            .count(),
+        1
+    );
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_server_that_never_starts_isnt_said_to_be_starting() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let file = dir.path().join("one.phdead");
+    std::fs::write(&file, ONE)?;
+    let app = AppBuilder::new().with_file(file, None);
+    let mut ph = Ph::with(app, config(""), 100, 30).await;
+    ph.gone("ph-dead").await;
     Ok(())
 }
 
