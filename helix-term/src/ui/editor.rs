@@ -16,7 +16,7 @@ use crate::{
 
 use helix_core::{
     diagnostic::NumberOrString,
-    graphemes::{next_grapheme_boundary, prev_grapheme_boundary},
+    graphemes::next_grapheme_boundary,
     movement::Direction,
     syntax::{self, OverlayHighlights},
     text_annotations::TextAnnotations,
@@ -194,10 +194,7 @@ impl EditorView {
 
         Self::render_rulers(editor, doc, view, inner, surface, theme);
 
-        let primary_cursor = doc
-            .selection(view.id)
-            .primary()
-            .cursor(doc.text().slice(..));
+        let primary_cursor = doc.cursor_in_sight(view.id, &doc.selection(view.id).primary()); // ph:
         if is_focused {
             decorations.add_decoration(text_decorations::Cursor {
                 cache: &editor.cursor_cache,
@@ -615,8 +612,8 @@ impl EditorView {
             let range = range.min_width_1(text);
             if range.head > range.anchor {
                 // Standard case.
-                let cursor_start = prev_grapheme_boundary(text, range.head);
-                // non block cursors look like they exclude the cursor
+                let cursor_start = doc.cursor_in_sight(view.id, &range); // ph:
+                                                                         // non block cursors look like they exclude the cursor
                 let selection_end =
                     if selection_is_primary && !cursor_is_block && mode != Mode::Insert {
                         range.head
@@ -740,11 +737,10 @@ impl EditorView {
         is_focused: bool,
         decoration_manager: &mut DecorationManager<'d>,
     ) {
-        let text = doc.text().slice(..);
         let cursors: Rc<[_]> = doc
             .selection(view.id)
             .iter()
-            .map(|range| range.cursor_line(text))
+            .map(|range| doc.cursor_line_in_sight(view.id, range)) // ph:
             .collect();
 
         let mut offset = 0;
@@ -861,9 +857,8 @@ impl EditorView {
 
     /// Apply the highlighting on the lines where a cursor is active
     pub fn cursorline(doc: &Document, view: &View, theme: &Theme) -> impl Decoration {
-        let text = doc.text().slice(..);
         // TODO only highlight the visual line that contains the cursor instead of the full visual line
-        let primary_line = doc.selection(view.id).primary().cursor_line(text);
+        let primary_line = doc.cursor_line_in_sight(view.id, &doc.selection(view.id).primary()); // ph:
 
         // The secondary_lines do contain the primary_line, it doesn't matter
         // as the else-if clause in the loop later won't test for the
@@ -874,7 +869,7 @@ impl EditorView {
         let secondary_lines: Vec<_> = doc
             .selection(view.id)
             .iter()
-            .map(|range| range.cursor_line(text))
+            .map(|range| doc.cursor_line_in_sight(view.id, range)) // ph:
             .collect();
 
         let primary_style = theme.get("ui.cursorline.primary");
@@ -1047,7 +1042,8 @@ impl EditorView {
             }
             // special handling for repeat operator
             (key!('.'), _) if self.keymaps.pending().is_empty() => {
-                for _ in 0..cxt.editor.count.map_or(1, NonZeroUsize::into) {
+                cxt.editor.shown_first = false; // ph:
+                'replay: for _ in 0..cxt.editor.count.map_or(1, NonZeroUsize::into) {
                     // first execute whatever put us into insert mode
                     self.last_insert.0.execute(cxt);
                     let mut last_savepoint = None;
@@ -1055,7 +1051,16 @@ impl EditorView {
                     // then replay the inputs
                     for key in self.last_insert.1.clone() {
                         match key {
-                            InsertEvent::Key(key) => self.insert_mode(cxt, key),
+                            InsertEvent::Key(key) => {
+                                self.insert_mode(cxt, key);
+                                // ph: stop, and typing with it
+                                if cxt.editor.shown_first {
+                                    if cxt.editor.mode == Mode::Insert {
+                                        self.insert_mode(cxt, key!(Esc));
+                                    }
+                                    break 'replay;
+                                }
+                            }
                             InsertEvent::CompletionApply {
                                 trigger_offset,
                                 changes,

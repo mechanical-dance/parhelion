@@ -30,6 +30,18 @@ impl Document {
         self.folds.get(&view).map_or(&[], Folds::hidden)
     }
 
+    /// Where the cursor of a selection shows. One that ends with a folded block has it at the end
+    /// of the block's first line, where the text has the last line that is hidden.
+    pub fn cursor_in_sight(&self, view: ViewId, range: &Selected) -> usize {
+        let text = self.text().slice(..);
+        folds::in_sight(text, self.hidden(view), range.cursor(text))
+    }
+
+    /// The line that cursor is on.
+    pub fn cursor_line_in_sight(&self, view: ViewId, range: &Selected) -> usize {
+        self.text().char_to_line(self.cursor_in_sight(view, range))
+    }
+
     /// Hide these lines, first and last. Cursors in them go to the line before.
     pub fn fold(&mut self, view: ViewId, lines: impl IntoIterator<Item = (usize, usize)>) {
         let text = self.text().clone();

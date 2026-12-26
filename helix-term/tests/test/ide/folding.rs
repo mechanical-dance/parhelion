@@ -281,15 +281,11 @@ async fn a_selection_has_all_of_a_fold() {
 #[tokio::test(flavor = "multi_thread")]
 async fn hidden_text_does_not_go_with_its_first_line() {
     for keys in [
-        "xd",       // the line
-        "glld",     // its line break
-        "J",        // joined with the next
-        "o1<esc>",  // a line below it
-        "glla1",    // typed after the line break
-        "xyp",      // the line, copied below itself
-        "xr_",      // everything on it replaced
-        "<Cmd-d>",  // duplicated
-        "xc1<esc>", // changed
+        "glld",    // its line break
+        "J",       // joined with the next
+        "o1<esc>", // a line below it
+        "glla1",   // typed after the line break
+        "<Cmd-d>", // duplicated
         "<A-S-down>",
     ] {
         let mut ph = open(CODE).await;
@@ -302,14 +298,195 @@ async fn hidden_text_does_not_go_with_its_first_line() {
         }
         assert!(!ph.shows("w1"), "{keys}: the other stays folded");
     }
-    // `x` twice goes into the block, which opens.
-    let mut ph = open(CODE).await;
-    ph.keys("2ggzfxx").await;
-    assert_eq!(selected(&ph), "fn a() {\n  x1\n");
-    assert_eq!(shown(&mut ph), all_lines());
     // The line below pulled up to it.
+    let mut ph = open(CODE).await;
     ph.keys("2ggzfji<backspace><esc>").await;
     assert!(ph.shows("}zed"));
+}
+
+const A: &str = "fn a() {\n  x1\n  y1\n}\n";
+const B: &str = "fn b() {\n  w1\n}\n";
+
+#[tokio::test(flavor = "multi_thread")]
+async fn x_takes_the_whole_block() {
+    let mut ph = open(CODE).await;
+    ph.keys("zM2ggx").await;
+    assert_eq!(selected(&ph), A);
+    // On by lines in sight, and by whole blocks where they are folded.
+    ph.keys("x").await;
+    assert_eq!(selected(&ph), format!("{A}zed\n"));
+    ph.keys("x").await;
+    assert_eq!(selected(&ph), format!("{A}zed\n{B}"));
+    ph.keys("xxx").await;
+    assert_eq!(selected(&ph), format!("{A}zed\n{B}end\n"));
+    for (keys, expected) in [
+        ("gg3x", format!("top\n{A}zed\n")),
+        ("2ggv2x<esc>", format!("{A}zed\n")),
+        ("2ggvx<esc>", A.into()),
+        ("2ggX", A.into()),
+        ("2ggXX", A.into()),
+        ("ggvjX<esc>", format!("top\n{A}")),
+        ("6ggvkX<esc>", format!("{A}zed\n")),
+        // Shrinking to whole lines leaves a block whole or leaves it out.
+        ("2ggX<A-x>", A.into()),
+        ("2ggvjgl<A-x><esc>", A.into()),
+        ("2gglvjjX<A-x><esc>", format!("{A}zed\n{B}")),
+        ("2gglvjx<esc><A-x>", format!("{A}zed\n")),
+        ("2gglvjj<A-x><esc>", "zed\n".into()),
+    ] {
+        ph.keys("<esc>").await;
+        ph.keys(keys).await;
+        assert_eq!(selected(&ph), expected, "{keys}");
+        assert_eq!(shown(&mut ph), ALL_FOLDED, "{keys}");
+    }
+    // The others, which have no key.
+    let mut ph = open_with_line_keys(CODE).await;
+    for (keys, expected) in [
+        ("6gg<F6>", "zed\n".into()),
+        ("6gg<F6><F6>", format!("{A}zed\n")),
+        ("6gg3<F6>", format!("top\n{A}zed\n")),
+        ("2gg<F7><F7>", format!("{A}zed\n")),
+        ("2gg<F7><F7><F8>", A.into()),
+        ("2gg<F7><F7><F8><F8>", format!("top\n{A}")),
+        ("2gg<F8><F8><F7>", A.into()),
+    ] {
+        ph.keys("zM").await;
+        ph.keys(keys).await;
+        assert_eq!(selected(&ph), expected, "{keys}");
+        assert_eq!(shown(&mut ph), ALL_FOLDED, "{keys}");
+    }
+}
+
+/// F6 extends up by lines, F7 and F8 select down and up.
+async fn open_with_line_keys(text: &str) -> Ph {
+    let mut config = test_config();
+    config.editor.idle_timeout = Duration::from_millis(30);
+    let keys =
+        "[normal]\nF6 = 'extend_line_above'\nF7 = 'select_line_below'\nF8 = 'select_line_above'";
+    helix_term::keymap::merge_keys(&mut config.keys, toml::from_str(keys).unwrap());
+    Ph::with_config(AppBuilder::new().with_input_text(text), config, 60, 20).await
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_block_is_deleted_copied_and_changed_whole() {
+    let mut ph = open(CODE).await;
+    ph.keys("zM2ggxd").await;
+    assert_eq!(ph.text(), plain(CODE).replace(A, ""));
+    assert_eq!(shown(&mut ph), ["top", "zed", "fn b() { ⋯", "end"]);
+    ph.keys("u").await;
+    assert_eq!(ph.text(), plain(CODE));
+    assert!(ph.shows("  x1") && !ph.shows("  w1"), "back, and in sight");
+    ph.keys("zM2ggxyp").await;
+    assert_eq!(ph.text(), plain(CODE).replace(A, &A.repeat(2)));
+    ph.keys("uzM2ggxc1<esc>").await;
+    assert_eq!(ph.text(), plain(CODE).replace(A, "1\n"));
+    // Again on the next one, by a macro.
+    let mut ph = open(CODE).await;
+    ph.keys("zM2ggQxdQ").await;
+    ph.keys("jq").await;
+    assert_eq!(ph.text(), "top\nzed\nend\n");
+    // Two of them at once, with what is typed instead repeated on a third.
+    let text = format!("#[t|]#op\n{A}zed\n{B}end\n{B}");
+    let mut ph = open(&text).await;
+    ph.keys("zM%s^fn<ret>xd").await;
+    assert_eq!(ph.text(), "top\nzed\nend\n");
+    ph.keys("u").await;
+    assert_eq!(ph.text(), plain(&text));
+}
+
+/// The selection ends on the last hidden line, but the cursor shows on the first line, and what
+/// works on the cursor's line works on that one.
+#[tokio::test(flavor = "multi_thread")]
+async fn after_x_the_cursor_is_on_the_first_line() {
+    let mut ph = open(CODE).await;
+    ph.keys("zM2gg").await;
+    let (x, y) = ph.find("fn a");
+    ph.keys("x").await;
+    let at = ph.editor().cursor().0.unwrap();
+    assert_eq!((at.col as u16, at.row as u16), (x + 8, y));
+    assert!(ph.shows(" 2:9 "), "{}", ph.screen().join("\n"));
+    ph.keys(":set line-number relative<ret>").await;
+    let rows = ph.screen();
+    let number = |row: usize| rows[y as usize + row - 1].trim().chars().next();
+    let numbers = [number(0), number(1), number(2), number(3)];
+    assert_eq!(numbers, ['1', '2', '1', '2'].map(Some));
+    ph.keys(":set line-number absolute<ret>").await;
+    for (keys, at) in [
+        (";", (2, 9)),
+        ("gl", (2, 8)),
+        ("gh", (2, 1)),
+        ("gs", (2, 1)),
+        ("j", (6, 4)),
+        ("k", (1, 4)),
+        ("h", (2, 8)),
+        ("l", (6, 1)),
+        ("w", (6, 3)),
+        ("b", (2, 8)),
+    ] {
+        ph.keys("2ggx").await;
+        ph.keys(keys).await;
+        assert_eq!(
+            (place(&ph), shown(&mut ph)),
+            (at, ALL_FOLDED.map(Into::into).into()),
+            "{keys}"
+        );
+    }
+    ph.keys("2ggxo1<esc>").await;
+    assert_eq!(shown(&mut ph)[1..4], ["fn a() { ⋯", "1", "zed"]);
+    ph.keys("uzM2ggxO1<esc>").await;
+    assert_eq!(shown(&mut ph)[..3], ["top", "1", "fn a() { ⋯"]);
+    ph.keys("uzM2ggx<Cmd-d>").await;
+    assert_eq!(ph.text().matches("fn a() {\n").count(), 2);
+    ph.keys("uzM2ggx<A-S-up>").await;
+    assert!(ph.text().starts_with("fn a() {\ntop\n"));
+}
+
+/// While typing, a key never takes hidden text away: it shows it, and works when pressed again.
+#[tokio::test(flavor = "multi_thread")]
+async fn hidden_words_are_shown_before_they_go() {
+    for keys in ["6ggi<C-w>", "6ggi<A-backspace>", "2ggA<A-d>", "2ggA<A-del>"] {
+        let mut ph = open(CODE).await;
+        ph.keys("zM").await;
+        ph.keys(keys).await;
+        assert_eq!(ph.text(), plain(CODE), "{keys}");
+        assert!(ph.shows("  x1") && !ph.shows("  w1"), "{keys}");
+    }
+    // In sight, it works as ever.
+    let mut ph = open(CODE).await;
+    ph.keys("zM2ggA<A-d><A-d><esc>").await;
+    assert!(!ph.text().contains("x1") && ph.text().contains("y1"));
+    // What repeats several keys at once stops there, `.` as well as a macro.
+    let mut ph = open(CODE).await;
+    ph.keys("ggA<A-d><A-d><esc>u").await;
+    assert_eq!(ph.text(), plain(CODE));
+    for repeat in [".", "3."] {
+        ph.keys("zM2gg").await;
+        ph.keys(repeat).await;
+        assert_eq!(ph.text(), plain(CODE), "{repeat}");
+        assert!(ph.shows("  x1") && !ph.shows("  w1"), "{repeat}");
+        assert_eq!(ph.editor().mode(), Mode::Normal, "{repeat}");
+    }
+    ph.keys("ggQA<A-d><A-d><esc>Qu").await;
+    ph.keys("zM2gg3q").await;
+    assert_eq!(ph.text(), plain(CODE));
+    assert!(ph.shows("  x1") && !ph.shows("  w1"));
+    assert_eq!(ph.editor().mode(), Mode::Normal);
+    // And once in sight it goes.
+    ph.keys("q").await;
+    assert!(!ph.text().contains("x1"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn no_count_is_too_many() {
+    let mut ph = open(CODE).await;
+    ph.keys("zMgg99999999l").await;
+    assert_eq!(line(&ph), 11);
+    ph.keys("99999999h").await;
+    assert_eq!(line(&ph), 1);
+    ph.keys("99999999w").await;
+    ph.keys("99999999b99999999j99999999k99999999x").await;
+    assert_eq!(selected(&ph), plain(CODE));
+    assert_eq!(shown(&mut ph), ALL_FOLDED);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -348,8 +525,8 @@ async fn folds_move_with_the_text() {
     ph.keys("kyyjxd").await;
     ph.keys("xd").await;
     assert_eq!(more(&mut ph), "top|abfn a() { # c ⋯|fn b() { ⋯|end");
-    ph.keys("kxdgg").await;
-    assert!(ph.shows("  x1"));
+    ph.keys("kxd").await;
+    assert_eq!(more(&mut ph), "top|fn b() { ⋯|end");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -493,6 +670,82 @@ async fn a_click_on_the_placeholder_opens_it() {
     ph.keys("<C-w>w").await;
     ph.click(LEFT, x, y).await;
     assert!(ph.shows("  x1"));
+}
+
+/// Whatever is pressed, no word that is hidden goes away unless a selection had all of its fold.
+/// And the cursors are always in sight.
+#[tokio::test(flavor = "multi_thread")]
+async fn no_key_loses_what_is_hidden() {
+    const KEYS: &str =
+        "j j k k h l w b e x x X <A-x> v ; <A-;> , C <A-C> % d c y p P R J <lt> <gt> ~ r_ \
+        o O i a I A <esc> <esc> <esc> <C-w> <C-u> <C-k> <A-d> <backspace> <del> <ret> <tab> q1 \
+        u U . zf zf za zo zM zM zM zR gg ge gl gh mm md{ mi{ <Cmd-/> <Cmd-d> <A-S-up> <A-S-down> \
+        :sort<ret> :reflow<ret> |cat<ret> s\\w+<ret> <A-s> <C-a> <C-d> <C-u> ) ( <Cmd-minus> \
+        <C-w>v <C-w>w <A-b> <A-f> <home> <end> t{ f} ]p [p <space>c = & _";
+    let keys: Vec<&str> = KEYS.split_whitespace().collect();
+    let text = "#[top|]#\naa0 {\n  ab1 ac1\n  ad2 {\n    ae3\n    af4 ag4\n  }\n}\nah5\nai6 {\n  \
+                aj7\n}\n\nak8 {\n\tal9\n\tam10 an10\n}\nao11\n";
+    // Any other number presses other keys.
+    let seed: u64 = std::env::var("PH_SEED").map_or(1, |n| n.parse().unwrap());
+    let mut dice = seed * 7919 + 13;
+    // How often there was something to lose.
+    let mut could = 0;
+    for _ in 0..5 {
+        let mut ph = open(text).await;
+        ph.keys("zM").await;
+        let mut pressed = String::new();
+        for _ in 0..40 {
+            dice = dice
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            let key = keys[(dice >> 33) as usize % keys.len()];
+            let before = {
+                let (view, doc) = helix_view::current_ref!(ph.app.editor);
+                let selection = doc.selection(view.id).clone();
+                let whole = |fold: &std::ops::Range<usize>| {
+                    let mut ranges = selection.iter();
+                    ranges.any(|r| r.from() < fold.start && fold.end <= r.to())
+                };
+                let folds = doc.hidden(view.id).iter().filter(|fold| !whole(fold));
+                let words = folds.map(|fold| doc.text().slice(fold.clone()).to_string());
+                words.collect::<String>()
+            };
+            could += before.contains(char::is_alphanumeric) as usize;
+            pressed.push_str(key);
+            pressed.push(' ');
+            let id = doc!(ph.app.editor).id();
+            ph.keys(key).await;
+            let (view, doc) = helix_view::current_ref!(ph.app.editor);
+            // `<C-w>` and `f` went to another file.
+            if doc.id() != id {
+                break;
+            }
+            // A cursor is only on a hidden line when it ends a selection of the whole fold.
+            for range in doc.selection(view.id) {
+                let at = range.cursor(doc.text().slice(..));
+                let mut hidden = doc.hidden(view.id).iter();
+                let fold = hidden.find(|fold| fold.contains(&at));
+                assert!(
+                    fold.is_none_or(|fold| range.from() < fold.start && fold.end <= range.to()),
+                    "seed {seed}: {pressed}"
+                );
+            }
+            // Going back in time is meant to take things away, and `.` is many keys: one of them
+            // may open a fold for the next.
+            if ["u", "U", "."].contains(&key) {
+                continue;
+            }
+            let after = doc.text().to_string();
+            for word in before.split(|c: char| !c.is_alphanumeric()) {
+                let count = |text: &str| text.matches(word).count();
+                assert!(
+                    word.is_empty() || count(&before) <= count(&after),
+                    "seed {seed}: {word} went with {pressed}\n{after}"
+                );
+            }
+        }
+    }
+    assert!(could > 50, "{could}");
 }
 
 /// Blocks of ten lines: a first line and nine to hide.

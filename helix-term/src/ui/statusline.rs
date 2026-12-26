@@ -369,14 +369,10 @@ where
 }
 
 fn get_position(context: &RenderContext) -> Position {
-    coords_at_pos(
-        context.doc.text().slice(..),
-        context
-            .doc
-            .selection(context.view.id)
-            .primary()
-            .cursor(context.doc.text().slice(..)),
-    )
+    let (doc, view) = (context.doc, context.view.id);
+    // ph: where it shows
+    let cursor = doc.cursor_in_sight(view, &doc.selection(view).primary());
+    coords_at_pos(doc.text().slice(..), cursor)
 }
 
 fn render_position<'a, F>(context: &mut RenderContext<'a>, write: F)

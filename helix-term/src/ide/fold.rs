@@ -30,10 +30,9 @@ const PLACEHOLDER: &str = "⋯";
 // ---------------------------------------------------------------- commands
 
 fn cursor_lines(doc: &Document, view: ViewId) -> Vec<usize> {
-    let text = doc.text().slice(..);
     let ranges = doc.selection(view).iter();
     let mut lines: Vec<_> = ranges
-        .map(|r| text.char_to_line(folds::in_sight(text, doc.hidden(view), r.cursor(text))))
+        .map(|range| doc.cursor_line_in_sight(view, range))
         .collect();
     lines.dedup();
     lines
@@ -117,6 +116,18 @@ pub fn expand_all(cx: &mut Context) {
     doc.unfold(view.id, |_| true);
 }
 
+/// Open the folds that these deletions reach into, unless they take nothing but blanks and line
+/// breaks from them. Whether there were any.
+pub fn show_first(doc: &mut Document, view: ViewId, deletions: &[(usize, usize)]) -> bool {
+    let text = doc.text().clone();
+    doc.unfold(view, |fold| {
+        deletions.iter().any(|&(from, to)| {
+            let (from, to) = (from.max(fold.start), to.min(fold.end));
+            from < to && !text.slice(from..to).chars().all(char::is_whitespace)
+        })
+    })
+}
+
 // ---------------------------------------------------------------- moving
 
 /// Move by words as if what is hidden weren't there.
@@ -141,8 +152,8 @@ pub fn over(
             |range| step(text, range, 1),
         );
         match next {
-            Some(next) => range = next,
-            None => break,
+            Some(next) if next != range => range = next,
+            _ => break,
         }
     }
     range

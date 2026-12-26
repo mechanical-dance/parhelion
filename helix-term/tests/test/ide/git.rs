@@ -395,3 +395,31 @@ async fn shift_f2_lists_the_log() -> anyhow::Result<()> {
     until(&mut ph, "the one above", |ph| ph.shows("b.txt |")).await;
     Ok(())
 }
+
+/// The log goes to a file, not to a line, so what is folded in it stays so. A click chooses the
+/// file and Enter opens it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_click_in_the_log_leaves_folds_alone() -> anyhow::Result<()> {
+    let (mut ph, here, _dir) = repository().await;
+    fs::write(here.join("a.txt"), "one\n  in\n  in\ntwo\n")?;
+    sh(&here, &["commit", "-q", "-am", "more"]);
+    ph.keys(":reload<ret>ggzMj").await;
+    let shown = |ph: &mut Ph| ph.shows("one ⋯") && !ph.shows("  in");
+    assert!(shown(&mut ph));
+    ph.keys("<S-F2>").await;
+    until(&mut ph, "the commit's files", |ph| ph.shows("a.txt |")).await;
+    let (x, y) = ph.find("a.txt |");
+    ph.click(LEFT, x, y).await;
+    ph.keys("<ret>").await;
+    assert_eq!((name(&ph).as_str(), ph.focused()), ("a.txt", None));
+    assert!(shown(&mut ph), "{}", ph.screen().join("\n"));
+    // From another file too.
+    ph.keys(":new<ret><S-F2>").await;
+    until(&mut ph, "the commit's files", |ph| ph.shows("a.txt |")).await;
+    let (x, y) = ph.find("a.txt |");
+    ph.click(LEFT, x, y).await;
+    ph.keys("<ret>").await;
+    assert_eq!(name(&ph), "a.txt");
+    assert!(shown(&mut ph), "{}", ph.screen().join("\n"));
+    Ok(())
+}

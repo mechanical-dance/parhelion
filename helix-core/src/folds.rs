@@ -8,8 +8,8 @@
 use std::ops::Range;
 
 use crate::{
-    graphemes::prev_grapheme_boundary, line_ending::line_end_char_index, ChangeSet,
-    Range as Selected, Rope, RopeSlice, Selection,
+    chars::char_is_line_ending, graphemes::prev_grapheme_boundary,
+    line_ending::line_end_char_index, ChangeSet, Range as Selected, Rope, RopeSlice, Selection,
 };
 
 /// What one view of a document has folded.
@@ -159,7 +159,7 @@ impl Folds {
                 if piece.from >= fold.end {
                     break;
                 }
-                let breaks = piece.with.contains(['\n', '\r']);
+                let breaks = piece.with.contains(char_is_line_ending);
                 if piece.to < break_at
                     || piece.to == break_at && !(breaks && piece.from == piece.to)
                 {
@@ -238,6 +238,17 @@ pub fn in_sight(text: RopeSlice, hidden: &[Range<usize>], at: usize) -> usize {
     hiding(hidden, at).map_or(at, |fold| break_before(text, fold))
 }
 
+/// The line in sight for `line`: itself, or the first line of the fold it is in.
+pub fn first_line(text: RopeSlice, hidden: &[Range<usize>], line: usize) -> usize {
+    text.char_to_line(in_sight(text, hidden, text.line_to_char(line)))
+}
+
+/// Where a line in sight ends, with all that is hidden behind it.
+pub fn line_end(text: RopeSlice, hidden: &[Range<usize>], line: usize) -> usize {
+    let end = text.line_to_char((line + 1).min(text.len_lines()));
+    hiding(hidden, end).map_or(end, |fold| fold.end)
+}
+
 /// The line `by` lines in sight away from `line`, or as far as there are any.
 pub fn line_in_sight(text: RopeSlice, hidden: &[Range<usize>], line: usize, by: isize) -> usize {
     let mut line = line;
@@ -289,6 +300,12 @@ pub fn step_over<T: Copy>(
     step: impl Fn(T) -> T,
 ) -> Option<T> {
     let start = in_sight(text, hidden, place(from));
+    // A selection of the whole fold ends inside it, but its cursor is in front.
+    let from = if start == place(from) {
+        from
+    } else {
+        at(start)
+    };
     let mut last = None;
     let mut to = step(from);
     while let Some(fold) = hiding(hidden, place(to)) {
@@ -311,7 +328,10 @@ mod tests {
     use crate::{
         char_idx_at_visual_offset,
         doc_formatter::{DocumentFormatter, TextFormat},
-        movement::{move_horizontally, move_vertically, move_vertically_visual},
+        movement::{
+            move_horizontally, move_next_word_end, move_next_word_start, move_prev_word_start,
+            move_vertically, move_vertically_visual,
+        },
         movement::{Direction, Movement},
         text_annotations::TextAnnotations,
         visual_offset_from_block, Transaction,
@@ -436,22 +456,56 @@ mod tests {
                 let (to2, rows2) = char_idx_at_visual_offset(rest, a, row, col, &format, &none);
                 assert_eq!((to, rows), (places[to2], rows2));
 
+                // The whole lines a place is in, with the cursor on the last break. That one is
+                // hidden when the last line has a fold.
+                let line = rest.char_to_line(a);
+                let whole =
+                    rest.line_to_char(line)..rest.line_to_char((line + 1).min(rest.len_lines()));
                 let count = 1 + dice.roll(4);
                 for dir in [Direction::Forward, Direction::Backward] {
                     for how in [Movement::Move, Movement::Extend] {
                         for go in [move_horizontally, move_vertically, move_vertically_visual] {
-                            let from = Selected::point(places[a]);
-                            let to = go(text, from, dir, count, how, &format, &mut with);
-                            let from = Selected::point(a);
-                            let to2 = go(rest, from, dir, count, how, &format, &mut none);
-                            assert_eq!(
-                                in_sight(text, folds.hidden(), to.cursor(text)),
-                                places[to2.cursor(rest)],
-                                "{text:?} {folds:?} from {} {count} {}",
-                                places[a],
-                                dir == Direction::Forward
-                            );
+                            for from in [Selected::point(a), Selected::new(whole.start, whole.end)]
+                            {
+                                let to2 = go(rest, from, dir, count, how, &format, &mut none);
+                                let from = Selected::new(places[from.anchor], places[from.head]);
+                                let to = go(text, from, dir, count, how, &format, &mut with);
+                                assert_eq!(
+                                    in_sight(text, folds.hidden(), to.cursor(text)),
+                                    places[to2.cursor(rest)],
+                                    "{text:?} {folds:?} from {from:?} {count} {}",
+                                    dir == Direction::Forward
+                                );
+                            }
                         }
+                    }
+                }
+                for step in [
+                    move_next_word_start,
+                    move_next_word_end,
+                    move_prev_word_start,
+                ] {
+                    for from in [Selected::point(a), Selected::new(whole.start, whole.end)] {
+                        let to2 = step(rest, from, 1).cursor(rest);
+                        let was = places[from.cursor(rest)];
+                        let to = step_over(
+                            text,
+                            folds.hidden(),
+                            Selected::new(places[from.anchor], places[from.head]),
+                            |range| range.cursor(text),
+                            Selected::point,
+                            |range| step(text, range, 1),
+                        );
+                        let to = to.map(|to| in_sight(text, folds.hidden(), to.cursor(text)));
+                        // With nothing below, a selection stays where a cursor goes to the end.
+                        if from.head == rest.len_chars() {
+                            continue;
+                        }
+                        assert_eq!(
+                            to.unwrap_or(was),
+                            places[to2],
+                            "{text:?} {folds:?} {from:?}"
+                        );
                     }
                 }
                 let line = rest.char_to_line(a);
@@ -467,6 +521,14 @@ mod tests {
                         - hidden_between(text, folds.hidden(), real(line), real(to)),
                     line.abs_diff(to)
                 );
+                let end = rest.line_to_char((line + 1).min(rest.len_lines()));
+                assert_eq!(line_end(text, folds.hidden(), real(line)), places[end]);
+                for hidden in folds.hidden() {
+                    let last = text.char_to_line(hidden.end) - 1;
+                    let first = text.char_to_line(hidden.start) - 1;
+                    assert_eq!(first_line(text, folds.hidden(), last), first);
+                    assert_eq!(first_line(text, folds.hidden(), first), first);
+                }
             }
         }
     }

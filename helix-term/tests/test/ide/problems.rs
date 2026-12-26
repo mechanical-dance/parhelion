@@ -944,3 +944,71 @@ async fn the_command_and_the_menu_scan_too() -> anyhow::Result<()> {
     assert!(ph.shows("Open files only") && ph.shows("Scan again"));
     Ok(())
 }
+
+/// What is folded in the split with focus, by the number of the first line.
+fn folded(ph: &Ph) -> Vec<usize> {
+    let (view, doc) = helix_view::current_ref!(ph.app.editor);
+    let hidden = doc.hidden(view.id).iter();
+    hidden.map(|f| doc.text().char_to_line(f.start)).collect()
+}
+
+const FOLDS: &str = "one {\n  bad\n}\ntwo {\n  fine\n  bad\n}\nend\n";
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_jump_to_a_problem_opens_the_fold_it_is_in() -> anyhow::Result<()> {
+    let mut project = folder(&[("a.phpull", FOLDS), ("b.phpull", FOLDS)]).await;
+    project.ph.see("●2").await;
+    project.tall().await;
+    let ph = &mut project.ph;
+    ph.keys("<esc>zM").await;
+    assert_eq!(folded(ph), [1, 4]);
+    // By Enter, and by a click.
+    ph.keys("<F4>gj").await;
+    while !ph.picked().contains("● 6:3") {
+        ph.keys("j").await;
+    }
+    ph.keys("<ret>").await;
+    assert_eq!(ph.place(), ("a.phpull".into(), 6, 3));
+    assert_eq!(folded(ph), [1], "the other stays folded");
+    let (x, y) = ph.find("● 2:3");
+    ph.click(LEFT, x, y).await;
+    assert_eq!(ph.place(), ("a.phpull".into(), 2, 3));
+    assert_eq!(folded(ph), [0usize; 0]);
+
+    // From a scan, in a file that was opened before and has folds, but isn't in sight.
+    ph.keys(&format!(
+        ":open {}<ret>zM",
+        project.dir.path().join("b.phpull").display()
+    ))
+    .await;
+    assert_eq!(folded(ph), [1, 4]);
+    ph.keys(":buffer-previous<ret>zM").await;
+    assert_eq!(ph.place().0, "a.phpull");
+    ph.keys("<F4>p").await;
+    ph.see("4 in project").await;
+    let rows = ph.screen();
+    let rows = rows.iter().enumerate().filter(|(_, r)| r.contains("● 6:3"));
+    let last = rows.map(|(y, _)| y).max().unwrap() as u16;
+    let (x, _) = ph.find("● 6:3");
+    ph.click(LEFT, x, last).await;
+    assert_eq!(ph.focused(), None);
+    assert_eq!(ph.place(), ("b.phpull".into(), 6, 3));
+    assert_eq!(folded(ph), [1]);
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_fix_in_a_fold_opens_it() -> anyhow::Result<()> {
+    let mut project = folder(&[("a.phpull", FOLDS)]).await;
+    project.ph.see("●2").await;
+    let ph = &mut project.ph;
+    ph.keys("zM").await;
+    // The server changes both lines, which are hidden.
+    ph.keys("<F4>gjf").await;
+    ph.until("the fixes", |ph| !ph.text().contains("bad")).await;
+    assert_eq!(folded(ph), [0usize; 0]);
+    assert!(ph
+        .text()
+        .contains("one {\n  good\n}\ntwo {\n  fine\n  good\n}\nend\n"));
+    Ok(())
+}

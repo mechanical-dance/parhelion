@@ -1313,6 +1313,9 @@ pub struct Editor {
     pub last_selection: Option<Selection>,
     /// ph: what was folded then
     pub last_folded: Option<crate::folds::Folded>,
+    /// ph: a key was about to delete hidden text and has shown it instead. This ends `.` and
+    /// macros, whose next key would delete it before anyone has seen it.
+    pub shown_first: bool,
 
     pub status_msg: Option<(Cow<'static, str>, Severity)>,
     pub autoinfo: Option<Info>,
@@ -1453,7 +1456,8 @@ impl Editor {
             theme_loader,
             last_theme: None,
             last_selection: None,
-            last_folded: None, // ph:
+            last_folded: None,  // ph:
+            shown_first: false, // ph:
             registers: Registers::new(Box::new(arc_swap::access::Map::new(
                 Arc::clone(&config),
                 |config: &Config| &config.clipboard_provider,

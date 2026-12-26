@@ -2,11 +2,11 @@ use std::{borrow::Cow, cmp::Reverse, iter};
 
 use ropey::iter::Chars;
 
+use crate::folds; // ph:
 use crate::{
     char_idx_at_visual_offset,
     chars::{categorize_char, char_is_line_ending, CharCategory},
     doc_formatter::TextFormat,
-    folds, // ph:
     graphemes::{
         next_grapheme_boundary, nth_next_grapheme_boundary, nth_prev_grapheme_boundary,
         prev_grapheme_boundary,
@@ -17,11 +17,7 @@ use crate::{
     text_annotations::TextAnnotations,
     textobject::{textobject_layers, TextObject},
     tree_sitter::Node,
-    visual_offset_from_block,
-    Range,
-    RopeSlice,
-    Selection,
-    Syntax,
+    visual_offset_from_block, Range, RopeSlice, Selection, Syntax,
 };
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
@@ -50,17 +46,26 @@ pub fn move_horizontally(
     // Compute the new position.
     let new_pos = match dir {
         // ph: folded lines are stepped over
-        _ if !annotations.folds().is_empty() => (0..count).fold(pos, |pos, _| {
-            let next = match dir {
-                Direction::Forward => nth_next_grapheme_boundary(slice, pos, 1),
-                Direction::Backward => nth_prev_grapheme_boundary(slice, pos, 1),
-            };
-            match (folds::hiding(annotations.folds(), next), dir) {
-                (Some(fold), Direction::Forward) => fold.end,
-                (Some(fold), Direction::Backward) => folds::break_before(slice, fold),
-                (None, _) => next,
+        _ if !annotations.folds().is_empty() => {
+            let mut pos = pos;
+            for _ in 0..count {
+                let next = match dir {
+                    Direction::Forward => nth_next_grapheme_boundary(slice, pos, 1),
+                    Direction::Backward => nth_prev_grapheme_boundary(slice, pos, 1),
+                };
+                let next = match (folds::hiding(annotations.folds(), next), dir) {
+                    (Some(fold), Direction::Forward) => fold.end,
+                    (Some(fold), Direction::Backward) => folds::break_before(slice, fold),
+                    (None, _) => next,
+                };
+                // The start or the end of the text.
+                if next == pos {
+                    break;
+                }
+                pos = next;
             }
-        }),
+            pos
+        }
         Direction::Forward => nth_next_grapheme_boundary(slice, pos, count),
         Direction::Backward => nth_prev_grapheme_boundary(slice, pos, count),
     };

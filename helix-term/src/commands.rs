@@ -21,6 +21,7 @@ pub use typed::*;
 
 use crate::ide::{commands::*, fold}; // ph:
 
+use helix_core::folds; // ph:
 use helix_core::{
     char_idx_at_visual_offset,
     chars::char_is_word,
@@ -863,7 +864,7 @@ fn goto_line_end_impl(view: &mut View, doc: &mut Document, movement: Movement) {
     let text = doc.text().slice(..);
 
     let selection = doc.selection(view.id).clone().transform(|range| {
-        let line = range.cursor_line(text);
+        let line = doc.cursor_line_in_sight(view.id, &range); // ph:
         let line_start = text.line_to_char(line);
 
         let pos = graphemes::prev_grapheme_boundary(text, line_end_char_index(&text, line))
@@ -896,7 +897,7 @@ fn goto_line_end_newline_impl(view: &mut View, doc: &mut Document, movement: Mov
     let text = doc.text().slice(..);
 
     let selection = doc.selection(view.id).clone().transform(|range| {
-        let line = range.cursor_line(text);
+        let line = doc.cursor_line_in_sight(view.id, &range); // ph:
         let pos = line_end_char_index(&text, line);
 
         range.put_cursor(text, pos, movement == Movement::Extend)
@@ -926,7 +927,7 @@ fn goto_line_start_impl(view: &mut View, doc: &mut Document, movement: Movement)
     let text = doc.text().slice(..);
 
     let selection = doc.selection(view.id).clone().transform(|range| {
-        let line = range.cursor_line(text);
+        let line = doc.cursor_line_in_sight(view.id, &range); // ph:
 
         // adjust to start of the line
         let pos = text.line_to_char(line);
@@ -1076,7 +1077,7 @@ fn goto_first_nonwhitespace_impl(view: &mut View, doc: &mut Document, movement: 
     let text = doc.text().slice(..);
 
     let selection = doc.selection(view.id).clone().transform(|range| {
-        let line = range.cursor_line(text);
+        let line = doc.cursor_line_in_sight(view.id, &range); // ph:
 
         if let Some(pos) = text.line(line).first_non_whitespace_char() {
             let pos = pos + text.line_to_char(line);
@@ -2885,31 +2886,35 @@ fn extend_line_impl(cx: &mut Context, extend: Extend) {
     let (view, doc) = current!(cx.editor);
 
     let text = doc.text();
+    let hidden = doc.hidden(view.id); // ph: a folded block is one line
     let selection = doc.selection(view.id).clone().transform(|range| {
-        let (start_line, end_line) = range.line_range(text.slice(..));
+        let slice = text.slice(..);
+        let (start_line, end_line) = range.line_range(slice);
+        let end_line = folds::first_line(slice, hidden, end_line); // ph:
 
         let start = text.line_to_char(start_line);
-        let end = text.line_to_char(
-            (end_line + 1) // newline of end_line
-                .min(text.len_lines()),
-        );
+        let end = folds::line_end(slice, hidden, end_line); // ph:
+
+        // ph: from here on by lines in sight
+        let above = |count: usize| {
+            let line = folds::line_in_sight(slice, hidden, start_line, -(count as isize));
+            text.line_to_char(line)
+        };
+        let below = |count: usize| {
+            let line = folds::line_in_sight(slice, hidden, end_line, count as isize);
+            folds::line_end(slice, hidden, line)
+        };
 
         // extend to previous/next line if current line is selected
         let (anchor, head) = if range.from() == start && range.to() == end {
             match extend {
-                Extend::Above => (end, text.line_to_char(start_line.saturating_sub(count))),
-                Extend::Below => (
-                    start,
-                    text.line_to_char((end_line + count + 1).min(text.len_lines())),
-                ),
+                Extend::Above => (end, above(count)),
+                Extend::Below => (start, below(count)),
             }
         } else {
             match extend {
-                Extend::Above => (end, text.line_to_char(start_line.saturating_sub(count - 1))),
-                Extend::Below => (
-                    start,
-                    text.line_to_char((end_line + count).min(text.len_lines())),
-                ),
+                Extend::Above => (end, above(count - 1)),
+                Extend::Below => (start, below(count - 1)),
             }
         };
 
@@ -2928,11 +2933,18 @@ fn select_line_impl(cx: &mut Context, extend: Extend) {
     let mut count = cx.count();
     let (view, doc) = current!(cx.editor);
     let text = doc.text();
-    let saturating_add = |a: usize, b: usize| (a + b).min(text.len_lines());
+    // ph: a folded block is one line
+    let hidden = doc.hidden(view.id);
+    let above =
+        |line, count: usize| folds::line_in_sight(text.slice(..), hidden, line, -(count as isize));
+    let below =
+        |line, count: usize| folds::line_in_sight(text.slice(..), hidden, line, count as isize);
+    let line_end = |line| folds::line_end(text.slice(..), hidden, line);
     let selection = doc.selection(view.id).clone().transform(|range| {
         let (start_line, end_line) = range.line_range(text.slice(..));
+        let end_line = folds::first_line(text.slice(..), hidden, end_line); // ph:
         let start = text.line_to_char(start_line);
-        let end = text.line_to_char(saturating_add(end_line, 1));
+        let end = line_end(end_line);
         let direction = range.direction();
 
         // Extending to line bounds is counted as one step
@@ -2940,31 +2952,19 @@ fn select_line_impl(cx: &mut Context, extend: Extend) {
             count = count.saturating_sub(1)
         }
         let (anchor_line, head_line) = match (&extend, direction) {
-            (Extend::Above, Direction::Forward) => (start_line, end_line.saturating_sub(count)),
-            (Extend::Above, Direction::Backward) => (end_line, start_line.saturating_sub(count)),
-            (Extend::Below, Direction::Forward) => (start_line, saturating_add(end_line, count)),
-            (Extend::Below, Direction::Backward) => (end_line, saturating_add(start_line, count)),
+            (Extend::Above, Direction::Forward) => (start_line, above(end_line, count)),
+            (Extend::Above, Direction::Backward) => (end_line, above(start_line, count)),
+            (Extend::Below, Direction::Forward) => (start_line, below(end_line, count)),
+            (Extend::Below, Direction::Backward) => (end_line, below(start_line, count)),
         };
         let (anchor, head) = match anchor_line.cmp(&head_line) {
-            Ordering::Less => (
-                text.line_to_char(anchor_line),
-                text.line_to_char(saturating_add(head_line, 1)),
-            ),
+            Ordering::Less => (text.line_to_char(anchor_line), line_end(head_line)),
             Ordering::Equal => match extend {
-                Extend::Above => (
-                    text.line_to_char(saturating_add(anchor_line, 1)),
-                    text.line_to_char(head_line),
-                ),
-                Extend::Below => (
-                    text.line_to_char(head_line),
-                    text.line_to_char(saturating_add(anchor_line, 1)),
-                ),
+                Extend::Above => (line_end(anchor_line), text.line_to_char(head_line)),
+                Extend::Below => (text.line_to_char(head_line), line_end(anchor_line)),
             },
 
-            Ordering::Greater => (
-                text.line_to_char(saturating_add(anchor_line, 1)),
-                text.line_to_char(head_line),
-            ),
+            Ordering::Greater => (line_end(anchor_line), text.line_to_char(head_line)),
         };
         Range::new(anchor, head)
     });
@@ -2974,6 +2974,7 @@ fn select_line_impl(cx: &mut Context, extend: Extend) {
 
 fn extend_to_line_bounds(cx: &mut Context) {
     let (view, doc) = current!(cx.editor);
+    let hidden = doc.hidden(view.id); // ph: a folded block is one line
 
     doc.set_selection(
         view.id,
@@ -2981,8 +2982,9 @@ fn extend_to_line_bounds(cx: &mut Context) {
             let text = doc.text();
 
             let (start_line, end_line) = range.line_range(text.slice(..));
+            let end_line = folds::first_line(text.slice(..), hidden, end_line); // ph:
             let start = text.line_to_char(start_line);
-            let end = text.line_to_char((end_line + 1).min(text.len_lines()));
+            let end = folds::line_end(text.slice(..), hidden, end_line); // ph:
 
             Range::new(start, end).with_direction(range.direction())
         }),
@@ -2991,6 +2993,7 @@ fn extend_to_line_bounds(cx: &mut Context) {
 
 fn shrink_to_line_bounds(cx: &mut Context) {
     let (view, doc) = current!(cx.editor);
+    let hidden = doc.hidden(view.id); // ph: a folded block is one line
 
     doc.set_selection(
         view.id,
@@ -2998,6 +3001,7 @@ fn shrink_to_line_bounds(cx: &mut Context) {
             let text = doc.text();
 
             let (start_line, end_line) = range.line_range(text.slice(..));
+            let end_line = folds::first_line(text.slice(..), hidden, end_line); // ph:
 
             // Do nothing if the selection is within one line to prevent
             // conditional logic for the behavior of this command
@@ -3011,10 +3015,10 @@ fn shrink_to_line_bounds(cx: &mut Context) {
             // we need to get the start position of the next line. In
             // the editor, this will correspond to the cursor being on
             // the EOL whitespace character, which is what we want.
-            let mut end = text.line_to_char((end_line + 1).min(text.len_lines()));
+            let mut end = folds::line_end(text.slice(..), hidden, end_line); // ph:
 
             if start != range.from() {
-                start = text.line_to_char((start_line + 1).min(text.len_lines()));
+                start = folds::line_end(text.slice(..), hidden, start_line); // ph:
             }
 
             if end != range.to() {
@@ -3096,6 +3100,15 @@ fn delete_by_selection_insert_mode(
     direction: Direction,
 ) {
     let (view, doc) = current!(cx.editor);
+    // ph: hidden text is shown before any of it goes, and stays until the key is pressed again
+    if !doc.hidden(view.id).is_empty() {
+        let text = doc.text().slice(..);
+        let gone: Vec<_> = doc.selection(view.id).iter().map(|r| f(text, r)).collect();
+        if fold::show_first(doc, view.id, &gone) {
+            cx.editor.shown_first = true;
+            return;
+        }
+    }
     let text = doc.text().slice(..);
     let mut selection = SmallVec::new();
     let mut insert_newline = false;
@@ -3152,10 +3165,8 @@ fn change_selection_noyank(cx: &mut Context) {
 
 fn collapse_selection(cx: &mut Context) {
     let (view, doc) = current!(cx.editor);
-    let text = doc.text().slice(..);
-
     let selection = doc.selection(view.id).clone().transform(|range| {
-        let pos = range.cursor(text);
+        let pos = doc.cursor_in_sight(view.id, &range); // ph:
         Range::new(pos, pos)
     });
     doc.set_selection(view.id, selection);
@@ -7076,9 +7087,17 @@ fn replay_macro(cx: &mut Context) {
 
     let count = cx.count();
     cx.callback.push(Box::new(move |compositor, cx| {
-        for _ in 0..count {
+        cx.editor.shown_first = false; // ph:
+        'replay: for _ in 0..count {
             for &key in keys.iter() {
                 compositor.handle_event(&compositor::Event::Key(key), cx);
+                // ph: stop, and typing with it
+                if cx.editor.shown_first {
+                    if cx.editor.mode == Mode::Insert {
+                        compositor.handle_event(&compositor::Event::Key(crate::key!(Esc)), cx);
+                    }
+                    break 'replay;
+                }
             }
         }
         // The macro under replay is cleared at the end of the callback, not in the

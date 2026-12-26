@@ -36,7 +36,7 @@ fn line_edit(cx: &mut Context, edit: impl FnOnce(RopeSlice, usize, usize, &str) 
     let (view, doc) = current!(cx.editor);
     doc.append_changes_to_history(view);
     let text = doc.text().slice(..);
-    let cursor = doc.selection(view.id).primary().cursor(text);
+    let cursor = doc.cursor_in_sight(view.id, &doc.selection(view.id).primary());
     let line = text.char_to_line(cursor);
     if line >= lines(text) {
         return;
@@ -176,7 +176,7 @@ fn jump(cx: &mut Context, to: fn(RopeSlice, usize) -> usize) {
     let text = doc.text().slice(..);
     let hidden = doc.hidden(view.id);
     let selection = doc.selection(view.id).clone().transform(|range| {
-        let from = range.cursor(text);
+        let from = doc.cursor_in_sight(view.id, &range);
         let there = folds::step_over(text, hidden, from, |at| at, |at| at, |at| to(text, at));
         there.map_or(range, Range::point)
     });

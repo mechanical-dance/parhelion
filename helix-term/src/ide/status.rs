@@ -171,7 +171,7 @@ pub fn render(context: &mut RenderContext, viewport: Rect, surface: &mut Surface
     let doc = context.doc;
     let slice = doc.text().slice(..);
     let selection = doc.selection(context.view.id);
-    let cursor = selection.primary().cursor(slice);
+    let cursor = doc.cursor_in_sight(context.view.id, &selection.primary());
     let at = coords_at_pos(slice, cursor);
     let place = format!("{}:{}", at.row + 1, at.col + 1);
     let full = format!(
