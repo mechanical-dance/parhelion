@@ -8,6 +8,7 @@
 pub mod commands;
 pub mod config;
 mod draw;
+mod edit;
 mod events;
 pub mod files;
 mod frame;

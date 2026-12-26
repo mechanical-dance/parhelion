@@ -1,6 +1,7 @@
 //! ph's own commands. They have names like Helix's, so keys, the space menu and the command list
 //! find them the same way.
 
+pub use super::edit::*;
 use super::themes::{self, ThemeList};
 use crate::{commands::Context, compositor, ui::EditorView};
 
