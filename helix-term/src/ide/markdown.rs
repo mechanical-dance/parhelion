@@ -1,7 +1,7 @@
 //! The Markdown viewer (Space m): the file in a split, rendered, with a row for a cursor. It
 //! folds at headings and searches what it shows.
 
-use std::sync::Arc;
+use std::{collections::HashMap, sync::Arc};
 
 use arc_swap::ArcSwap;
 use helix_core::{
@@ -41,6 +41,10 @@ const SCOPES: [&str; 11] = [
 struct Section {
     /// Of its heading, 1 to 6; 0 for what comes before the first.
     level: usize,
+    source: String,
+    /// Its heading, and how many sections before it have the same one: what it is known by when
+    /// the file changes.
+    name: (String, usize),
     /// Rendered. The first of a heading's section is the heading.
     lines: Vec<Spans<'static>>,
     folded: bool,
@@ -193,25 +197,53 @@ impl Preview {
         preview
     }
 
-    /// Render the document as it is now. What was folded stays folded.
+    /// Render the document as it is now, but not again what is the same. What was folded stays
+    /// folded, and the cursor in its section.
     fn read(&mut self, editor: &Editor) {
         let Some(doc) = editor.document(self.doc) else {
             return;
         };
         let text = doc.text().to_string();
-        let folded: Vec<bool> = self.sections.iter().map(|s| s.folded).collect();
         self.version = doc.version();
-        self.styles = styles(&editor.theme);
-        self.sections = split(&text)
-            .into_iter()
-            .enumerate()
-            .map(|(i, (level, source))| Section {
+        let styles = styles(&editor.theme);
+        let same_look = self.styles == styles;
+        self.styles = styles;
+
+        let here = self.rows.get(self.cursor).map(|row| row.section);
+        let here = here.map(|section| self.sections[section].name.clone());
+        let mut folded = HashMap::new();
+        let mut rendered: HashMap<String, Vec<Spans<'static>>> = HashMap::new();
+        for section in self.sections.drain(..) {
+            folded.insert(section.name, section.folded);
+            if same_look {
+                rendered.insert(section.source, section.lines);
+            }
+        }
+        let mut counts: HashMap<String, usize> = HashMap::new();
+        for (level, source) in split(&text) {
+            let heading = match level {
+                0 => String::new(),
+                _ => source.lines().next().unwrap_or_default().to_string(),
+            };
+            let count = counts.entry(heading.clone()).or_default();
+            let name = (heading, *count);
+            *count += 1;
+            let lines = rendered.remove(&source);
+            self.sections.push(Section {
                 level,
-                lines: render(&source, &editor.syn_loader, &editor.theme),
-                folded: folded.get(i).copied().unwrap_or(false),
-            })
-            .collect();
-        self.matches.clear();
+                lines: lines.unwrap_or_else(|| render(&source, &editor.syn_loader, &editor.theme)),
+                source,
+                folded: folded.get(&name).copied().unwrap_or(false),
+                name,
+            });
+        }
+        let last = self.sections.len() - 1;
+        let now = here.and_then(|name| self.sections.iter().position(|s| s.name == name));
+        if let Some(row) = self.rows.get_mut(self.cursor) {
+            row.section = now.unwrap_or(row.section.min(last));
+        }
+        self.find();
+        self.current = self.current.min(self.matches.len().saturating_sub(1));
         self.lay_out();
     }
 
@@ -279,15 +311,32 @@ impl Preview {
         self.rows.len().saturating_sub(self.page())
     }
 
-    /// Scroll so that the cursor can be seen.
+    /// Whether two rows are parts of one line.
+    fn one_line(&self, a: usize, b: usize) -> bool {
+        let line = |i: usize| self.rows.get(i).map(|r| (r.section, r.line));
+        line(a) == line(b)
+    }
+
+    /// Scroll so that the cursor can be seen, with the whole line it is on if that fits.
     fn follow(&mut self) {
-        let low = (self.cursor + 1).saturating_sub(self.page());
+        let mut last = self.cursor;
+        while last + 1 < self.rows.len() && self.one_line(last + 1, self.cursor) {
+            last += 1;
+        }
+        let low = (last + 1).saturating_sub(self.page()).min(self.cursor);
         self.top = self.top.clamp(low, self.cursor).min(self.max_top());
     }
 
+    /// Move by lines of the text, however many rows each takes.
     fn move_cursor(&mut self, by: isize) {
-        let last = self.rows.len().saturating_sub(1);
-        self.cursor = self.cursor.saturating_add_signed(by).min(last);
+        let starts = self.rows.iter().enumerate().filter(|(_, r)| r.part == 0);
+        let starts: Vec<usize> = starts.map(|(i, _)| i).collect();
+        let at = starts.partition_point(|&i| i <= self.cursor);
+        let to = at.saturating_sub(1).saturating_add_signed(by);
+        self.cursor = starts
+            .get(to.min(starts.len().saturating_sub(1)))
+            .copied()
+            .unwrap_or(0);
         self.follow();
     }
 
@@ -360,8 +409,8 @@ impl Preview {
 
     // ------------------------------------------------------------ search
 
-    fn search(&mut self, query: &str) {
-        self.needle = query.to_lowercase();
+    /// Look for the needle in everything, folded or not.
+    fn find(&mut self) {
         self.matches.clear();
         if self.needle.is_empty() {
             return;
@@ -373,6 +422,14 @@ impl Preview {
                     self.matches.push((section, line));
                 }
             }
+        }
+    }
+
+    fn search(&mut self, query: &str) {
+        self.needle = query.to_lowercase();
+        self.find();
+        if self.needle.is_empty() {
+            return;
         }
         // The first from the cursor down, else the first of all.
         let here = self.rows.get(self.cursor);
@@ -440,8 +497,9 @@ impl Preview {
 
     // ------------------------------------------------------------ keys
 
+    /// The keys are those of the first viewer, `markdown_view.rs` on the old `main`, down to
+    /// which ones it passes on. The user knows them by heart.
     fn key(&mut self, key: KeyEvent) -> Taken {
-        let held = KeyModifiers::CONTROL | KeyModifiers::ALT | KeyModifiers::SUPER;
         if let Some(mut query) = self.query.take() {
             match key.code {
                 KeyCode::Esc => {}
@@ -451,7 +509,7 @@ impl Preview {
                         KeyCode::Backspace => {
                             query.pop();
                         }
-                        KeyCode::Char(c) if !key.modifiers.intersects(held) => query.push(c),
+                        KeyCode::Char(c) => query.push(c),
                         _ => {}
                     }
                     self.query = Some(query);
@@ -459,24 +517,21 @@ impl Preview {
             }
             return Taken::Yes;
         }
-        let page = self.page() as isize;
-        if key.modifiers.intersects(held) {
-            // Only these; other chords go to the editor.
-            let by = match key.code {
-                _ if key.modifiers != KeyModifiers::CONTROL => return Taken::No,
-                KeyCode::Char('d') => page / 2,
-                KeyCode::Char('u') => -(page / 2),
-                KeyCode::Char('f') => page,
-                KeyCode::Char('b') => -page,
-                _ => return Taken::No,
-            };
-            self.move_cursor(by);
-            return Taken::Yes;
+        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        let ours = ctrl && matches!(key.code, KeyCode::Char('d' | 'u' | 'f' | 'b'));
+        let held = KeyModifiers::CONTROL | KeyModifiers::ALT;
+        if key.modifiers.intersects(held) && !ours {
+            return Taken::No;
         }
+        let page = self.page() as isize;
         match key.code {
             KeyCode::Char('q') | KeyCode::Esc => return Taken::Close,
             KeyCode::Char('j') | KeyCode::Down => self.move_cursor(1),
             KeyCode::Char('k') | KeyCode::Up => self.move_cursor(-1),
+            KeyCode::Char('d') if ctrl => self.move_cursor(page / 2),
+            KeyCode::Char('u') if ctrl => self.move_cursor(-(page / 2)),
+            KeyCode::Char('f') if ctrl => self.move_cursor(page),
+            KeyCode::Char('b') if ctrl => self.move_cursor(-page),
             KeyCode::PageDown => self.move_cursor(page),
             KeyCode::PageUp => self.move_cursor(-page),
             KeyCode::Char('g') | KeyCode::Home => self.move_cursor(isize::MIN),
@@ -517,7 +572,7 @@ impl Preview {
                     .set_stringn(x, y, &span.content, room, span.style)
                     .0;
             }
-            if i == self.cursor {
+            if self.one_line(i, self.cursor) {
                 paint.pick(Rect::new(area.x, y, area.width, 1), focused);
             }
         }

@@ -214,6 +214,84 @@ async fn the_markdown_viewer() {
     assert!(ph.shows("# Title"));
 }
 
+/// The keys of the first viewer, one by one: what each does, or that it goes on to the editor.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_viewers_keys_are_the_ones_it_always_had() {
+    let long = "word ".repeat(60);
+    let paras: String = (0..60).map(|i| format!("p{i} {long}\n\n")).collect();
+    let mut ph = with_text(&format!("#[#|]# Top\n\n{paras}")).await;
+    ph.keys(" m").await;
+    // A page is what fits, counted in lines of the text, wrapped or not. Every other is empty.
+    let page = ph.frame().areas().splits.height as usize - 1;
+    let line = |at: usize| match at {
+        0 => "▾ Top".to_string(),
+        at if at % 2 == 1 => String::new(),
+        at => format!("p{}", at / 2 - 1),
+    };
+    let last = 120;
+    let mut at = 0;
+    let half = page / 2;
+    for (key, to) in [
+        ("j", 1),
+        ("<down>", 2),
+        ("j", 3),
+        ("<up>", 2),
+        ("k", 1),
+        ("<C-d>", 1 + half),
+        ("<C-f>", 1 + half + page),
+        ("<pagedown>", 1 + half + 2 * page),
+        ("<pageup>", 1 + half + page),
+        ("<C-b>", 1 + half),
+        ("<C-u>", 1),
+        ("G", last),
+        ("g", 0),
+        ("<end>", last),
+        ("<home>", 0),
+        ("<Cmd-j>", 1),
+        ("<Cmd-k>", 0),
+    ] {
+        ph.keys(key).await;
+        let now = row(&mut ph);
+        assert!(now.starts_with(&line(to)), "{key} from {at}: {now}");
+        if line(to).is_empty() {
+            assert_eq!(now, "", "{key} from {at}");
+        }
+        at = to;
+    }
+    // In a search every key is the search's.
+    ph.keys("/<F1>x<backspace><Cmd-p>7<C-x><backspace>").await;
+    assert_eq!(ph.focused(), None);
+    assert!(ph.shows("/p7"));
+    ph.keys("<ret>").await;
+    assert!(row(&mut ph).starts_with("p7 "));
+    ph.keys("/<esc>").await;
+    assert!(ph.shows("▾ Top") || !ph.shows("# Top"), "still open");
+    // Chords that aren't its own go on.
+    ph.keys("<C-w>v").await;
+    assert_eq!(ph.editor().tree.views().count(), 2);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_viewer_keeps_its_place_while_the_file_changes() {
+    let mut ph = with_text(&format!("#[{}|]#{}", &PAGE[..1], &PAGE[1..])).await;
+    ph.keys("<C-w>v m").await;
+    ph.keys("nn<tab>nn").await;
+    ph.keys("g/alpha body<ret>").await;
+    assert_eq!(row(&mut ph), "alpha body");
+    assert!(ph.shows("▸ Beta"));
+    // Typed in the other split: a new section above.
+    ph.keys("<C-w>hggO# New<ret>text<ret><esc>").await;
+    assert!(ph.shows("▾ New") && ph.shows("▸ Beta"));
+    ph.keys("<C-w>l").await;
+    assert_eq!(row(&mut ph), "alpha body");
+    ph.keys("gn").await;
+    assert_eq!(row(&mut ph), "alpha body", "the search goes on");
+    // Emptied, and filled again.
+    ph.keys("<C-w>h%d").await;
+    ph.keys("u").await;
+    assert!(ph.shows("▾ Alpha"));
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn other_keys_go_past_the_markdown_viewer() {
     let mut ph = with_text(&format!("#[{}|]#{}", &PAGE[..1], &PAGE[1..])).await;

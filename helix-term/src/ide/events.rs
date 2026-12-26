@@ -102,7 +102,7 @@ impl EditorView {
         }
         let Some(side) = self.frame.focus() else {
             // The Markdown viewer takes its own keys; all others are the editor's.
-            let taken = !reaches_ph(&key) && self.frame.preview_key(key, cx.editor);
+            let taken = self.frame.preview_key(key, cx.editor);
             return taken.then_some(EventResult::Consumed(None));
         };
         if reaches_ph(&key) {
