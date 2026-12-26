@@ -427,7 +427,8 @@ impl Frame {
         // The last row is the hint line.
         let mut end = h.saturating_sub(1);
         if let Some(size) = slot(Side::Bottom) {
-            let n = size.min(end / 2);
+            let least = self.panels[self.slots[Side::Bottom as usize].panel].least_height();
+            let n = size.max(least).min(end / 2);
             a.sides[Side::Bottom as usize] = Some(Rect::new(0, end - n, w, n));
             end -= n + 1;
         }

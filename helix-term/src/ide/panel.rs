@@ -57,6 +57,12 @@ pub trait Panel {
     fn key(&self) -> &'static str;
     fn side(&self) -> Side;
 
+    /// The fewest rows a bottom panel can work in, its title row included. It is shown that tall
+    /// even when its side is set smaller, screen permitting.
+    fn least_height(&self) -> u16 {
+        0
+    }
+
     /// A quiet word after the name, such as a count.
     fn note(&self) -> Option<String> {
         None
