@@ -4,10 +4,11 @@
 use std::{
     collections::HashMap,
     path::{Path, PathBuf},
-    process::{Command, Stdio},
 };
 
 use helix_view::editor::FilePickerConfig;
+
+use crate::ide::git_state::{git, has_own_filters};
 
 #[derive(Clone, PartialEq, Debug)]
 pub struct Entry {
@@ -73,38 +74,17 @@ pub fn folder(dir: &Path, config: &FilePickerConfig) -> Vec<Entry> {
     entries
 }
 
-/// `git`, unable to run what a repository's own config names, and without taking its locks.
-fn git(dir: &Path, args: &[&str]) -> Option<Vec<u8>> {
-    let output = Command::new("git")
-        .args(["--no-optional-locks", "-c", "core.fsmonitor=false"])
-        .args(args)
-        .current_dir(dir)
-        .stdin(Stdio::null())
-        .stderr(Stdio::null())
-        .output()
-        .ok()?;
-    output.status.success().then_some(output.stdout)
-}
-
 /// The changed files under `root`. Empty outside a repository. A repository that isn't trusted
 /// and brings filters of its own gets no letters, as `git status` would run them.
 pub fn marks(root: &Path, trusted: bool) -> Marks {
-    let filters = [
-        "config",
-        "--local",
-        "--includes",
-        "--get-regexp",
-        "^filter\\.",
-    ];
-    if !trusted && git(root, &filters).is_some() {
+    if !trusted && has_own_filters(root) {
         return Marks::new();
     }
     let Some(top) = git(root, &["rev-parse", "--show-cdup"]) else {
         return Marks::new();
     };
     // Up from `root`, so paths keep the spelling the tree uses.
-    let up = String::from_utf8_lossy(&top);
-    let top: PathBuf = up
+    let top: PathBuf = top
         .trim()
         .split('/')
         .filter(|part| !part.is_empty())
@@ -120,7 +100,7 @@ pub fn marks(root: &Path, trusted: bool) -> Marks {
         "--",
         ".",
     ];
-    git(root, &args).map_or_else(Marks::new, |out| parse(&out, &top))
+    git(root, &args).map_or_else(Marks::new, |out| parse(out.as_bytes(), &top))
 }
 
 /// Read `git status --porcelain=v1 -z`.
@@ -150,7 +130,7 @@ fn parse(out: &[u8], top: &Path) -> Marks {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::fs;
+    use std::{fs, process::Command};
 
     #[test]
     fn status_letters() {

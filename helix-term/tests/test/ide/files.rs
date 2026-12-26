@@ -61,7 +61,7 @@ impl Ph {
     }
 
     /// Wait for something that happens in the background.
-    async fn until(&mut self, what: &str, done: impl Fn(&mut Ph) -> bool) {
+    async fn wait_until(&mut self, what: &str, done: impl Fn(&mut Ph) -> bool) {
         let start = Instant::now();
         while !done(self) {
             assert!(
@@ -250,7 +250,7 @@ async fn delete_asks_and_uses_the_trash() -> anyhow::Result<()> {
         ph.keys("d").await;
     }
     ph.keys("y<ret>").await;
-    ph.until("the folder to go", |ph| ph.rows().len() == 1)
+    ph.wait_until("the folder to go", |ph| ph.rows().len() == 1)
         .await;
     assert!(!root.join("dir-to-go").exists());
     assert!(bin.join("dir-to-go.gone/x").is_file(), "not destroyed");
@@ -366,18 +366,18 @@ async fn git_letters_and_changes_from_outside() -> anyhow::Result<()> {
         let row = ph.rows().into_iter().find(|r| r.contains(name));
         row.and_then(|r| r.split(name).nth(1).map(|s| s.trim().to_string()))
     };
-    ph.until("the letter", |ph| letter(ph, "kept.rs") == Some("M".into()))
+    ph.wait_until("the letter", |ph| letter(ph, "kept.rs") == Some("M".into()))
         .await;
     assert_eq!(letter(&mut ph, "same.rs"), Some(String::new()));
 
     // Made and committed somewhere else: seen once the keys go quiet.
     fs::write(root.join("fresh.rs"), "")?;
-    ph.until("the new file", |ph| {
+    ph.wait_until("the new file", |ph| {
         letter(ph, "fresh.rs") == Some("A".into())
     })
     .await;
     git(&root, &["commit", "-qam", "two"]);
-    ph.until("the commit", |ph| {
+    ph.wait_until("the commit", |ph| {
         letter(ph, "kept.rs") == Some(String::new())
     })
     .await;
