@@ -28,13 +28,14 @@ pub struct LinePos {
 }
 
 #[allow(clippy::too_many_arguments)]
-pub fn render_document(
+pub fn render_document<'a>(
     surface: &mut Surface,
     viewport: Rect,
     doc: &Document,
     offset: ViewPosition,
     doc_annotations: &TextAnnotations,
-    syntax_highlighter: Option<Highlighter<'_>>,
+    // ph: one for each run of lines in sight
+    syntax_highlighter: impl IntoIterator<Item = Highlighter<'a>>,
     overlay_highlights: Vec<syntax::OverlayHighlights>,
     theme: &Theme,
     decorations: DecorationManager,
@@ -60,13 +61,13 @@ pub fn render_document(
 }
 
 #[allow(clippy::too_many_arguments)]
-pub fn render_text(
+pub fn render_text<'a>(
     renderer: &mut TextRenderer,
     text: RopeSlice<'_>,
     anchor: usize,
     text_fmt: &TextFormat,
     text_annotations: &TextAnnotations,
-    syntax_highlighter: Option<Highlighter<'_>>,
+    syntax_highlighter: impl IntoIterator<Item = Highlighter<'a>>,
     overlay_highlights: Vec<syntax::OverlayHighlights>,
     theme: &Theme,
     mut decorations: DecorationManager,
@@ -81,8 +82,14 @@ pub fn render_text(
 
     let mut formatter =
         DocumentFormatter::new_at_prev_checkpoint(text, text_fmt, text_annotations, anchor);
+    // ph:
+    let mut highlighters = syntax_highlighter.into_iter();
+    let folds = text_annotations.folds();
+    let mut folds = folds[folds.partition_point(|fold| fold.start <= anchor)..]
+        .iter()
+        .peekable();
     let mut syntax_highlighter =
-        SyntaxHighlighter::new(syntax_highlighter, text, theme, renderer.text_style);
+        SyntaxHighlighter::new(highlighters.next(), text, theme, renderer.text_style);
     let mut overlay_highlighter = OverlayHighlighter::new(overlay_highlights, theme);
 
     let mut last_line_pos = LinePos {
@@ -133,6 +140,15 @@ pub fn render_text(
                 visual_line: grapheme.visual_pos.row as u16,
             };
             decorations.decorate_line(renderer, last_line_pos);
+        }
+
+        // ph: go on with the lines after a fold, without looking at those in it
+        while folds
+            .next_if(|fold| fold.end <= grapheme.char_idx)
+            .is_some()
+        {
+            syntax_highlighter =
+                SyntaxHighlighter::new(highlighters.next(), text, theme, renderer.text_style);
         }
 
         // acquire the correct grapheme style

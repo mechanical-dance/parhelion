@@ -2308,13 +2308,21 @@ fn abort_goto_line_number_preview(cx: &mut compositor::Context) {
     if let Some(last_selection) = cx.editor.last_selection.take() {
         let scrolloff = cx.editor.config().scrolloff;
 
+        let folded = cx.editor.last_folded.take(); // ph:
         let (view, doc) = current!(cx.editor);
+        doc.refold(&folded); // ph:
         doc.set_selection(view.id, last_selection);
         view.ensure_cursor_in_view(doc, scrolloff);
     }
 }
 
 fn update_goto_line_number_preview(cx: &mut compositor::Context, args: Args) -> anyhow::Result<()> {
+    // ph: what the line before this one has opened is folded again
+    let folded = cx.editor.last_folded.take();
+    let (view, doc) = current!(cx.editor);
+    doc.refold(&folded);
+    cx.editor.last_folded = folded.or_else(|| doc.folded(view.id));
+
     cx.editor.last_selection.get_or_insert_with(|| {
         let (view, doc) = current!(cx.editor);
         doc.selection(view.id).clone()
@@ -2349,7 +2357,9 @@ pub(super) fn goto_line_number(
             // If we are invoked directly via a keybinding, Validate is
             // sent without any prior Update events. Ensure the cursor
             // is moved to the appropriate location.
-            update_goto_line_number_preview(cx, args)?;
+            let went = update_goto_line_number_preview(cx, args);
+            cx.editor.last_folded = None; // ph: it is where it stays, also when this failed
+            went?;
 
             let last_selection = cx
                 .editor
@@ -4406,6 +4416,7 @@ pub(super) fn execute_command(
 pub(super) fn command_mode(cx: &mut Context) {
     // Keep the register selected before `:` (as in `"a:yank-join`) for the typed command.
     let register = cx.register;
+    cx.editor.last_folded = None; // ph:
     let mut prompt = Prompt::new(
         ":".into(),
         Some(':'),

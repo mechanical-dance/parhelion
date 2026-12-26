@@ -6,12 +6,14 @@
 //! files are marked `// ph:`.
 
 mod actions;
+mod blocks;
 pub mod commands;
 pub mod config;
 mod draw;
 mod edit;
 mod events;
 pub mod files;
+pub mod fold;
 mod frame;
 pub mod git;
 pub mod git_state;

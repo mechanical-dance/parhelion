@@ -171,6 +171,7 @@ impl Default for TextFormat {
 
 #[derive(Debug)]
 pub struct DocumentFormatter<'t> {
+    text: RopeSlice<'t>, // ph:
     text_fmt: &'t TextFormat,
     annotations: &'t TextAnnotations<'t>,
 
@@ -212,11 +213,17 @@ impl<'t> DocumentFormatter<'t> {
         char_idx: usize,
     ) -> Self {
         // TODO divide long lines into blocks to avoid bad performance for long lines
+        // ph: a hidden line has no place of its own, so start at the first line of its fold
+        let char_idx = match crate::folds::hiding(annotations.folds(), char_idx) {
+            Some(fold) => crate::folds::break_before(text, fold),
+            None => char_idx,
+        };
         let block_line_idx = text.char_to_line(char_idx.min(text.len_chars()));
         let block_char_idx = text.line_to_char(block_line_idx);
         annotations.reset_pos(block_char_idx);
 
         DocumentFormatter {
+            text,
             text_fmt,
             annotations,
             visual_pos: Position { row: 0, col: 0 },
@@ -263,7 +270,15 @@ impl<'t> DocumentFormatter<'t> {
             if let Some((grapheme, highlight)) = self.next_inline_annotation_grapheme(char_pos) {
                 (grapheme.into(), GraphemeSource::VirtualText { highlight })
             } else if let Some(grapheme) = self.graphemes.next() {
-                let codepoints = grapheme.len_chars() as u32;
+                let mut codepoints = grapheme.len_chars() as u32;
+                // ph: the line break before folded lines stands for them as well
+                if let Some(end) = self
+                    .annotations
+                    .skip_fold_at(char_pos + codepoints as usize)
+                {
+                    self.graphemes = self.text.slice(end..).graphemes();
+                    codepoints = (end - char_pos) as u32;
+                }
 
                 let overlay = self.annotations.overlay_at(char_pos);
                 let grapheme = match overlay {
@@ -474,6 +489,10 @@ impl<'t> Iterator for DocumentFormatter<'t> {
             self.visual_pos.col = 0;
             if !grapheme.is_virtual() {
                 self.line_pos += 1;
+                // ph: this may have been the break of more than one line
+                if !self.annotations.folds().is_empty() {
+                    self.line_pos = self.text.char_to_line(self.char_pos);
+                }
             }
         } else {
             self.visual_pos.col += grapheme.width();

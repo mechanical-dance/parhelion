@@ -1,5 +1,5 @@
 mod completion;
-mod document;
+pub(crate) mod document; // ph: for `ide::fold`, as is `text_decorations`
 pub(crate) mod editor;
 mod info;
 pub mod lsp;
@@ -13,7 +13,7 @@ mod select;
 mod spinner;
 pub(crate) mod statusline; // ph: the status bar in `ide` draws from it
 mod text;
-mod text_decorations;
+pub(crate) mod text_decorations;
 
 use crate::compositor::Compositor;
 use crate::filter_picker_entry;
@@ -105,6 +105,7 @@ pub fn raw_regex_prompt(
     doc.append_changes_to_history(view);
     let saved_selection = Jump::new(doc, doc.selection(view.id).clone());
     let saved_offset = doc.view_offset(view.id);
+    let folded = doc.folded(view.id); // ph:
     let config = cx.editor.config();
 
     let mut prompt = Prompt::new(
@@ -121,6 +122,7 @@ pub fn raw_regex_prompt(
                 PromptEvent::Abort => {
                     let doc = doc_mut!(cx.editor, &doc_id);
                     let view = view_mut!(cx.editor, view_id);
+                    doc.refold(&folded); // ph:
                     doc.set_selection(view.id, snapshot.clone());
                     doc.set_view_offset(view.id, offset_snapshot);
                 }
@@ -151,6 +153,7 @@ pub fn raw_regex_prompt(
                             let view = view_mut!(cx.editor, view_id);
 
                             // revert state to what it was before the last update
+                            doc.refold(&folded); // ph:
                             doc.set_selection(view.id, snapshot.clone());
 
                             if event == PromptEvent::Validate {
@@ -166,6 +169,7 @@ pub fn raw_regex_prompt(
                         Err(err) => {
                             let doc = doc_mut!(cx.editor, &doc_id);
                             let view = view_mut!(cx.editor, view_id);
+                            doc.refold(&folded); // ph:
                             doc.set_selection(view.id, snapshot.clone());
                             doc.set_view_offset(view.id, offset_snapshot);
 

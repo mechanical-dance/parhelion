@@ -10,6 +10,7 @@ use helix_view::{
 };
 
 use super::{
+    fold,
     frame::{place, Grab, Hit},
     menu::{self, ContextMenu},
     paint::has,
@@ -248,6 +249,7 @@ impl EditorView {
                 }
                 match grab? {
                     Grab::Editor => None,
+                    Grab::Done => DONE,
                     Grab::Edge(side, above) => {
                         if matches!(m.kind, MouseEventKind::Drag(_)) {
                             self.frame.drag(side, above, x, y);
@@ -338,6 +340,10 @@ impl EditorView {
         }
         if has(areas.splits, x, y) {
             self.frame.set_focus(None);
+            if left && m.modifiers.is_empty() && fold::click(cx.editor, x, y) {
+                self.frame.grab = Some(Grab::Done);
+                return DONE;
+            }
             self.frame.grab = Some(Grab::Editor);
             if button == MouseButton::Right && point_at(cx.editor, x, y) {
                 return Some(ContextMenu::open(x, y, menu::on_code(&self.bindings())));

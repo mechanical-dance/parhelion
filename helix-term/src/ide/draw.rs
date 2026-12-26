@@ -117,8 +117,7 @@ impl Frame {
     /// The function or type the cursor is in. Looked up again only when the cursor changes line.
     fn enclosing(&mut self, editor: &Editor) -> &str {
         let (view, doc) = current_ref!(editor);
-        let text = doc.text().slice(..);
-        let line = doc.selection(view.id).primary().cursor_line(text);
+        let line = doc.cursor_line_in_sight(view.id, &doc.selection(view.id).primary());
         let key = Some((doc.id(), doc.version(), line));
         if self.inside.0 != key {
             let loader = editor.syn_loader.load();

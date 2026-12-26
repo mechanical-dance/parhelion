@@ -2,6 +2,7 @@ use std::{borrow::Cow, cmp::Reverse, iter};
 
 use ropey::iter::Chars;
 
+use crate::folds; // ph:
 use crate::{
     char_idx_at_visual_offset,
     chars::{categorize_char, char_is_line_ending, CharCategory},
@@ -38,12 +39,33 @@ pub fn move_horizontally(
     count: usize,
     behaviour: Movement,
     _: &TextFormat,
-    _: &mut TextAnnotations,
+    annotations: &mut TextAnnotations,
 ) -> Range {
-    let pos = range.cursor(slice);
+    let pos = folds::in_sight(slice, annotations.folds(), range.cursor(slice)); // ph:
 
     // Compute the new position.
     let new_pos = match dir {
+        // ph: folded lines are stepped over
+        _ if !annotations.folds().is_empty() => {
+            let mut pos = pos;
+            for _ in 0..count {
+                let next = match dir {
+                    Direction::Forward => nth_next_grapheme_boundary(slice, pos, 1),
+                    Direction::Backward => nth_prev_grapheme_boundary(slice, pos, 1),
+                };
+                let next = match (folds::hiding(annotations.folds(), next), dir) {
+                    (Some(fold), Direction::Forward) => fold.end,
+                    (Some(fold), Direction::Backward) => folds::break_before(slice, fold),
+                    (None, _) => next,
+                };
+                // The start or the end of the text.
+                if next == pos {
+                    break;
+                }
+                pos = next;
+            }
+            pos
+        }
         Direction::Forward => nth_next_grapheme_boundary(slice, pos, count),
         Direction::Backward => nth_prev_grapheme_boundary(slice, pos, count),
     };
@@ -113,7 +135,7 @@ pub fn move_vertically(
     annotations: &mut TextAnnotations,
 ) -> Range {
     annotations.clear_line_annotations();
-    let pos = range.cursor(slice);
+    let pos = folds::in_sight(slice, annotations.folds(), range.cursor(slice)); // ph:
     let line_idx = slice.char_to_line(pos);
     let line_start = slice.line_to_char(line_idx);
 
@@ -127,6 +149,14 @@ pub fn move_vertically(
 
     // Compute the new position.
     let mut new_line_idx = match dir {
+        // ph: a folded block is one line
+        _ if !annotations.folds().is_empty() => {
+            let by = match dir {
+                Direction::Forward => count as isize,
+                Direction::Backward => -(count as isize),
+            };
+            folds::line_in_sight(slice, annotations.folds(), line_idx, by)
+        }
         Direction::Forward => line_idx.saturating_add(count),
         Direction::Backward => line_idx.saturating_sub(count),
     };

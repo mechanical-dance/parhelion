@@ -116,7 +116,11 @@ impl<'a> DecorationManager<'a> {
                         *hook_char_idx = decoration.skip_concealed_anchor(grapheme.char_idx)
                     }
                     Ordering::Equal => {
-                        *hook_char_idx = decoration.decorate_grapheme(renderer, grapheme)
+                        *hook_char_idx = decoration.decorate_grapheme(renderer, grapheme);
+                        // ph: it wants the next one, as this is a hint at the same place
+                        if *hook_char_idx == grapheme.char_idx {
+                            break;
+                        }
                     }
                     Ordering::Greater => break,
                 }

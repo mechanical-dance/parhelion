@@ -2,7 +2,12 @@
 //! find them the same way.
 
 use super::themes::{self, ThemeList};
-pub use super::{actions::find_action, edit::*, markdown::markdown_view};
+pub use super::{
+    actions::find_action,
+    edit::*,
+    fold::{expand_all, expand_block, fold_all, fold_block, toggle_fold},
+    markdown::markdown_view,
+};
 use crate::{commands::Context, compositor, ui::EditorView};
 
 /// Do something with the frame once the key that asked for it is handled.

@@ -160,12 +160,11 @@ pub fn line_numbers<'doc>(
     let linenr = theme.get("ui.linenr");
     let linenr_select = theme.get("ui.linenr.selected");
 
-    let current_line = doc
-        .text()
-        .char_to_line(doc.selection(view.id).primary().cursor(text));
+    let current_line = doc.cursor_line_in_sight(view.id, &doc.selection(view.id).primary()); // ph:
 
     let line_number = editor.config().line_number;
     let mode = editor.mode;
+    let hidden = doc.hidden(view.id); // ph:
 
     Box::new(
         move |line: usize, selected: bool, first_visual_line: bool, out: &mut String| {
@@ -181,7 +180,9 @@ pub fn line_numbers<'doc>(
                     && current_line != line;
 
                 let display_num = if relative {
+                    // ph: as many as `j` or `k` need to get there
                     current_line.abs_diff(line)
+                        - helix_core::folds::hidden_between(text, hidden, current_line, line)
                 } else {
                     line + 1
                 };
@@ -335,11 +336,8 @@ pub fn code_action_hint<'doc>(
     is_focused: bool,
 ) -> GutterFn<'doc> {
     let style = theme.get("ui.text");
-    let text = doc.text().slice(..);
     let show_hint = doc.code_action_hints(view.id);
-    let current_line = doc
-        .text()
-        .char_to_line(doc.selection(view.id).primary().cursor(text));
+    let current_line = doc.cursor_line_in_sight(view.id, &doc.selection(view.id).primary()); // ph:
 
     Box::new(
         move |line: usize, _selected: bool, first_visual_line: bool, out: &mut String| {

@@ -828,6 +828,29 @@ pub fn push(cx: &mut compositor::Context, _: Args, event: PromptEvent) -> anyhow
     Ok(())
 }
 
+/// How to pull. When both sides have new commits they are merged, unless the user's own settings
+/// say what to do. Git's settings are only read.
+fn how_to_pull(repo: &Repo) -> &'static [&'static str] {
+    let mut keys = vec!["pull.rebase".to_string(), "pull.ff".to_string()];
+    keys.extend(repo.branch().map(|b| format!("branch.{b}.rebase")));
+    let set = |key: &String| git(&repo.root, &["config", "--get", key]).is_ok_and(|o| o.ok);
+    match keys.iter().any(set) {
+        true => &["pull"],
+        false => &["pull", "--no-rebase", "--no-edit"],
+    }
+}
+
+/// The names of these files, or of the first ones when there are many.
+fn names(files: &str) -> String {
+    const MOST: usize = 10;
+    let all: Vec<&str> = files.lines().collect();
+    let first = all[..all.len().min(MOST)].join(", ");
+    match all.len().saturating_sub(MOST) {
+        0 => first,
+        n => format!("{first} and {n} more"),
+    }
+}
+
 fn pull_now(repo: &Repo) -> Result<String, Failed> {
     if repo.branch().is_none() {
         return Err((
@@ -846,14 +869,9 @@ fn pull_now(repo: &Repo) -> Result<String, Failed> {
     }
     let head = || line(&repo.root, &["rev-parse", "HEAD"]);
     let was = head();
-    let out = git(&repo.root, &["pull"]);
+    let out = git(&repo.root, how_to_pull(repo));
     let conflicts = conflicts();
-    if let Some(first) = conflicts.lines().next() {
-        let more = conflicts.lines().count() - 1;
-        let more = match more {
-            0 => String::new(),
-            n => format!(" and {n} more"),
-        };
+    if !conflicts.is_empty() {
         // Set up by the user, a pull can also put the own commits on top, one by one.
         let rebasing = ["rebase-merge", "rebase-apply"]
             .iter()
@@ -863,7 +881,10 @@ fn pull_now(repo: &Repo) -> Result<String, Failed> {
             false => "Resolve them and commit (Cmd+K)",
         };
         return Err((
-            format!("Pulled, with conflicts in {first}{more}. {next}"),
+            format!(
+                "Pulled, but your changes and the remote's conflict in {}. {next}",
+                names(&conflicts)
+            ),
             out.map_or_else(|_| String::new(), |o| o.all),
         ));
     }
@@ -872,7 +893,8 @@ fn pull_now(repo: &Repo) -> Result<String, Failed> {
     if was == now {
         return Ok("Already up to date".into());
     }
-    let range = format!("{}..HEAD", was.unwrap_or_default());
+    // What came in, without a merge made here or the own commits that were put on top.
+    let range = format!("{}..FETCH_HEAD", was.unwrap_or_default());
     let count = line(&repo.root, &["rev-list", "--count", &range]);
     Ok(match count.as_deref() {
         Some("1") => "Pulled 1 commit".into(),

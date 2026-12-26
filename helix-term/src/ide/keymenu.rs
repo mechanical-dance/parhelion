@@ -61,6 +61,11 @@ const WORDS: &[(&str, &str, &str)] = &[
     ("", "goto_last_diag", "last problem"),
     ("", "goto_next_buffer", "next file"),
     ("", "goto_previous_buffer", "previous file"),
+    ("", "toggle_fold", "fold or expand"),
+    ("", "fold_block", "fold block"),
+    ("", "expand_block", "expand block"),
+    ("", "fold_all", "fold all"),
+    ("", "expand_all", "expand all"),
 ];
 
 /// A heading and the keys under it.

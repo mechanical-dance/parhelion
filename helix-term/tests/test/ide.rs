@@ -18,6 +18,7 @@ use tokio_stream::wrappers::UnboundedReceiverStream;
 use super::*;
 
 mod editing;
+mod folding;
 mod git;
 mod problems;
 mod terminal;
@@ -37,6 +38,10 @@ impl Ph {
     async fn new(app: AppBuilder, w: u16, h: u16) -> Self {
         let mut config = test_config();
         config.editor.idle_timeout = Duration::from_millis(30);
+        Self::with_config(app, config, w, h).await
+    }
+
+    async fn with_config(app: AppBuilder, config: Config, w: u16, h: u16) -> Self {
         let (send, events) = tokio::sync::mpsc::unbounded_channel();
         let mut ph = Self {
             app: app.with_config(config).build().unwrap(),

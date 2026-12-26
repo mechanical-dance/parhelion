@@ -3,6 +3,7 @@ use crate::{
     compositor::{Component, Context, Event, EventResult},
     events::{OnModeSwitch, PostCommand},
     handlers::completion::CompletionItem,
+    ide::fold, // ph:
     key,
     keymap::{KeymapResult, Keymaps},
     ui::{
@@ -15,7 +16,7 @@ use crate::{
 
 use helix_core::{
     diagnostic::NumberOrString,
-    graphemes::{next_grapheme_boundary, prev_grapheme_boundary},
+    graphemes::next_grapheme_boundary,
     movement::Direction,
     syntax::{self, OverlayHighlights},
     text_annotations::TextAnnotations,
@@ -119,27 +120,35 @@ impl EditorView {
             decorations.add_decoration(line_decoration);
         }
 
-        let syntax_highlighter =
-            Self::doc_syntax_highlighter(doc, view_offset.anchor, inner.height, &loader);
+        // ph: the lines in sight, which folds split up
+        let text = doc.text().slice(..);
+        let runs = fold::runs(text, doc.hidden(view.id), view_offset.anchor, inner.height);
+        let syntax_highlighter: Vec<_> = runs
+            .iter()
+            .filter_map(|&(anchor, lines)| {
+                Self::doc_syntax_highlighter(doc, anchor, lines, &loader)
+            })
+            .collect();
         let mut overlays = Vec::new();
 
-        overlays.push(Self::overlay_syntax_highlights(
-            doc,
-            view_offset.anchor,
-            inner.height,
-            &text_annotations,
-        ));
+        for &(anchor, lines) in &runs {
+            overlays.push(Self::overlay_syntax_highlights(
+                doc,
+                anchor,
+                lines,
+                &text_annotations,
+            ));
+        }
 
         if doc
             .language_config()
             .and_then(|config| config.rainbow_brackets)
             .unwrap_or(config.rainbow_brackets)
         {
-            if let Some(overlay) =
-                Self::doc_rainbow_highlights(doc, view_offset.anchor, inner.height, theme, &loader)
-            {
-                overlays.push(overlay);
-            }
+            // ph: each run
+            overlays.extend(runs.iter().filter_map(|&(anchor, lines)| {
+                Self::doc_rainbow_highlights(doc, anchor, lines, theme, &loader)
+            }));
         }
 
         if let Some(overlay) = Self::doc_document_link_highlights(doc, theme) {
@@ -185,15 +194,16 @@ impl EditorView {
 
         Self::render_rulers(editor, doc, view, inner, surface, theme);
 
-        let primary_cursor = doc
-            .selection(view.id)
-            .primary()
-            .cursor(doc.text().slice(..));
+        let primary_cursor = doc.cursor_in_sight(view.id, &doc.selection(view.id).primary()); // ph:
         if is_focused {
             decorations.add_decoration(text_decorations::Cursor {
                 cache: &editor.cursor_cache,
                 primary_cursor,
             });
+        }
+        // ph: before the diagnostics, which go behind it
+        if let Some(placeholders) = fold::Placeholders::new(doc, view, theme, is_focused) {
+            decorations.add_decoration(placeholders);
         }
         let width = view.inner_width(doc);
         let config = doc.config.load();
@@ -602,8 +612,8 @@ impl EditorView {
             let range = range.min_width_1(text);
             if range.head > range.anchor {
                 // Standard case.
-                let cursor_start = prev_grapheme_boundary(text, range.head);
-                // non block cursors look like they exclude the cursor
+                let cursor_start = doc.cursor_in_sight(view.id, &range); // ph:
+                                                                         // non block cursors look like they exclude the cursor
                 let selection_end =
                     if selection_is_primary && !cursor_is_block && mode != Mode::Insert {
                         range.head
@@ -727,11 +737,10 @@ impl EditorView {
         is_focused: bool,
         decoration_manager: &mut DecorationManager<'d>,
     ) {
-        let text = doc.text().slice(..);
         let cursors: Rc<[_]> = doc
             .selection(view.id)
             .iter()
-            .map(|range| range.cursor_line(text))
+            .map(|range| doc.cursor_line_in_sight(view.id, range)) // ph:
             .collect();
 
         let mut offset = 0;
@@ -848,9 +857,8 @@ impl EditorView {
 
     /// Apply the highlighting on the lines where a cursor is active
     pub fn cursorline(doc: &Document, view: &View, theme: &Theme) -> impl Decoration {
-        let text = doc.text().slice(..);
         // TODO only highlight the visual line that contains the cursor instead of the full visual line
-        let primary_line = doc.selection(view.id).primary().cursor_line(text);
+        let primary_line = doc.cursor_line_in_sight(view.id, &doc.selection(view.id).primary()); // ph:
 
         // The secondary_lines do contain the primary_line, it doesn't matter
         // as the else-if clause in the loop later won't test for the
@@ -861,7 +869,7 @@ impl EditorView {
         let secondary_lines: Vec<_> = doc
             .selection(view.id)
             .iter()
-            .map(|range| range.cursor_line(text))
+            .map(|range| doc.cursor_line_in_sight(view.id, range)) // ph:
             .collect();
 
         let primary_style = theme.get("ui.cursorline.primary");
@@ -1034,7 +1042,8 @@ impl EditorView {
             }
             // special handling for repeat operator
             (key!('.'), _) if self.keymaps.pending().is_empty() => {
-                for _ in 0..cxt.editor.count.map_or(1, NonZeroUsize::into) {
+                cxt.editor.shown_first = false; // ph:
+                'replay: for _ in 0..cxt.editor.count.map_or(1, NonZeroUsize::into) {
                     // first execute whatever put us into insert mode
                     self.last_insert.0.execute(cxt);
                     let mut last_savepoint = None;
@@ -1042,7 +1051,16 @@ impl EditorView {
                     // then replay the inputs
                     for key in self.last_insert.1.clone() {
                         match key {
-                            InsertEvent::Key(key) => self.insert_mode(cxt, key),
+                            InsertEvent::Key(key) => {
+                                self.insert_mode(cxt, key);
+                                // ph: stop, and typing with it
+                                if cxt.editor.shown_first {
+                                    if cxt.editor.mode == Mode::Insert {
+                                        self.insert_mode(cxt, key!(Esc));
+                                    }
+                                    break 'replay;
+                                }
+                            }
                             InsertEvent::CompletionApply {
                                 trigger_offset,
                                 changes,

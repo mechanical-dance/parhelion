@@ -11,6 +11,7 @@ pub mod diagnostic;
 pub mod diff;
 pub mod doc_formatter;
 pub mod editor_config;
+pub mod folds; // ph:
 pub mod fuzzy;
 pub mod graphemes;
 pub mod history;
@@ -74,4 +75,4 @@ pub use transaction::{Assoc, Change, ChangeSet, Deletion, Operation, Transaction
 
 pub use uri::Uri;
 
-pub use tree_house::Language;
+pub use tree_house::{Language, Layer}; // ph: Layer

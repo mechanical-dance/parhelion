@@ -187,6 +187,11 @@
 | `toggle_inlay_hints` | Show or hide inlay hints |  |
 | `toggle_whitespace` | Show or hide whitespace |  |
 | `toggle_relative_numbers` | Switch relative line numbers on or off |  |
+| `toggle_fold` | Fold or expand the block | normal: `` Za ``, `` za ``, select: `` Za ``, `` za `` |
+| `fold_block` | Fold the block | normal: `` Zf ``, `` zf ``, `` <Meta-minus> ``, select: `` Zf ``, `` zf ``, `` <Meta-minus> ``, insert: `` <Meta-minus> `` |
+| `expand_block` | Expand the block | normal: `` Zo ``, `` zo ``, `` <Meta-=> ``, select: `` Zo ``, `` zo ``, `` <Meta-=> ``, insert: `` <Meta-=> `` |
+| `fold_all` | Fold every block | normal: `` ZM ``, `` zM ``, `` <Meta-_> ``, select: `` ZM ``, `` zM ``, `` <Meta-_> ``, insert: `` <Meta-_> `` |
+| `expand_all` | Expand every block | normal: `` ZR ``, `` zR ``, `` <Meta-+> ``, select: `` ZR ``, `` zR ``, `` <Meta-+> ``, insert: `` <Meta-+> `` |
 | `goto_line_start` | Goto line start | normal: `` gh ``, `` <home> ``, select: `` gh ``, insert: `` <home> `` |
 | `goto_line_end` | Goto line end | normal: `` gl ``, `` <end> ``, select: `` gl `` |
 | `goto_column` | Goto column | normal: `` g\| `` |

@@ -1,7 +1,7 @@
 //! Editing: duplicating and moving the cursor's line, word and line jumps for typing, and the
 //! view toggles. Joining lines is Helix's own `J`.
 
-use helix_core::{line_ending::get_line_ending, Range, RopeSlice, Selection, Transaction};
+use helix_core::{folds, line_ending::get_line_ending, Range, RopeSlice, Selection, Transaction};
 use helix_view::editor::{
     Config, ConfigEvent, LineNumber, WhitespaceRender, WhitespaceRenderValue,
 };
@@ -36,7 +36,7 @@ fn line_edit(cx: &mut Context, edit: impl FnOnce(RopeSlice, usize, usize, &str) 
     let (view, doc) = current!(cx.editor);
     doc.append_changes_to_history(view);
     let text = doc.text().slice(..);
-    let cursor = doc.selection(view.id).primary().cursor(text);
+    let cursor = doc.cursor_in_sight(view.id, &doc.selection(view.id).primary());
     let line = text.char_to_line(cursor);
     if line >= lines(text) {
         return;
@@ -174,10 +174,12 @@ fn line_start(text: RopeSlice, at: usize) -> usize {
 fn jump(cx: &mut Context, to: fn(RopeSlice, usize) -> usize) {
     let (view, doc) = current!(cx.editor);
     let text = doc.text().slice(..);
-    let selection = doc
-        .selection(view.id)
-        .clone()
-        .transform(|range| Range::point(to(text, range.cursor(text))));
+    let hidden = doc.hidden(view.id);
+    let selection = doc.selection(view.id).clone().transform(|range| {
+        let from = doc.cursor_in_sight(view.id, &range);
+        let there = folds::step_over(text, hidden, from, |at| at, |at| at, |at| to(text, at));
+        there.map_or(range, Range::point)
+    });
     doc.set_selection(view.id, selection);
 }
 

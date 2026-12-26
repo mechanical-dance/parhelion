@@ -53,6 +53,10 @@ S-F2 = "log_panel"
 "Cmd-d" = "duplicate_line"
 "A-S-up" = "swap_line_up"
 "A-S-down" = "swap_line_down"
+"Cmd-minus" = "fold_block"
+"Cmd-=" = "expand_block"
+"Cmd-_" = "fold_all"
+"Cmd-+" = "expand_all"
 "#;
 
 const NORMAL: &str = r#"
@@ -60,6 +64,17 @@ const NORMAL: &str = r#"
 "Cmd-k" = ":git-commit"
 space.t = "theme_list"
 space.m = "markdown_view"
+z.a = "toggle_fold"
+z.f = "fold_block"
+z.o = "expand_block"
+z.M = "fold_all"
+z.R = "expand_all"
+# The same, for `Z`, which is a `z` that stays.
+Z.a = "toggle_fold"
+Z.f = "fold_block"
+Z.o = "expand_block"
+Z.M = "fold_all"
+Z.R = "expand_all"
 "#;
 
 const INSERT: &str = r#"
@@ -188,16 +203,31 @@ mod tests {
         assert_eq!(command(Mode::Normal, "C-a").as_deref(), Some("increment"));
     }
 
-    /// The plan gives these to the parts that come later.
     #[test]
-    fn planned_keys_are_free() {
-        for mode in [Mode::Normal, Mode::Insert] {
-            for key in "Cmd-minus Cmd-= Cmd-_ Cmd-+".split(' ') {
-                assert_eq!(command(mode, key), None, "{mode:?} {key}");
+    fn folding_keys_are_bound() {
+        for mode in [Mode::Normal, Mode::Select, Mode::Insert] {
+            for (key, name) in [
+                ("Cmd-minus", "fold_block"),
+                ("Cmd-=", "expand_block"),
+                ("Cmd-_", "fold_all"),
+                ("Cmd-+", "expand_all"),
+            ] {
+                assert_eq!(command(mode, key).as_deref(), Some(name), "{mode:?} {key}");
             }
         }
-        for key in ["z a", "z f", "z o", "z M", "z R"] {
-            assert_eq!(command(Mode::Normal, key), None, "{key}");
+        for mode in [Mode::Normal, Mode::Select] {
+            for (key, name) in [
+                ("z a", "toggle_fold"),
+                ("z f", "fold_block"),
+                ("z o", "expand_block"),
+                ("z M", "fold_all"),
+                ("z R", "expand_all"),
+                // Helix's own are still there.
+                ("z z", "align_view_center"),
+                ("z m", "align_view_middle"),
+            ] {
+                assert_eq!(command(mode, key).as_deref(), Some(name), "{mode:?} {key}");
+            }
         }
     }
 
