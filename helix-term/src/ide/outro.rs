@@ -1,5 +1,5 @@
 //! The last thing on the screen: a parhelion in the theme's colours. Two sundogs circle the sun
-//! clockwise, pick up speed until they escape it, and leave the screen, each on its own way.
+//! clockwise and spiral outward until they are off the screen, each on its own way.
 
 use std::{
     f32::consts::{FRAC_PI_2, PI, TAU},
@@ -25,8 +25,8 @@ struct Dog {
     /// How far the arc reaches behind it, and ahead of it at the start.
     back: f32,
     ahead: f32,
-    /// How hard it pushes forward. The sun's pull at a distance of 1 is 1. Less makes it go around
-    /// farther before it escapes, and faster at the start.
+    /// How hard it pushes forward. The sun's pull at a distance of 1 is 1. Less makes the spiral
+    /// tighter, and the start faster.
     push: f32,
 }
 
@@ -36,7 +36,7 @@ const DOGS: [Dog; 2] = [
         angle: PI,
         back: 1.15,
         ahead: 1.15,
-        push: 0.25,
+        push: 0.17,
     },
     Dog {
         radius: 0.66,
@@ -63,20 +63,25 @@ impl Dog {
     /// it is off the screen, which reaches `edge` to the side and down from the sun.
     fn path(&self, edge: (f32, f32)) -> (Vec<(f32, f32)>, usize) {
         // Until it starts pushing, it is on a circular orbit.
-        let speed = self.radius.powf(-0.5);
-        let turn = speed / self.radius * STEP;
+        // The sun's pull fades with the distance, not its square as in the sky: there, the way out
+        // would soon be a straight line. This makes the speed of every circular orbit 1.
+        let turn = STEP / self.radius;
         let tail = (self.back / turn) as usize;
         let mut path: Vec<_> = (0..=tail)
             .map(|i| (self.angle - (tail - i) as f32 * turn, self.radius))
             .collect();
-        let (mut out, mut around) = (0.0, speed);
-        let on_screen = |(angle, r): (f32, f32)| {
-            (r * angle.cos()).abs() < edge.0 + 0.03 && (r * angle.sin()).abs() < edge.1 + 0.03
+        let (mut out, mut around) = (0.0, 1.0);
+        let on_screen = |(angle, r): (f32, f32), more: f32| {
+            (r * angle.cos()).abs() < edge.0 + more && (r * angle.sin()).abs() < edge.1 + more
         };
-        while on_screen(path[path.len() - 1 - tail]) {
+        while on_screen(path[path.len() - 1], DOG)
+            || path[path.len() - 1 - tail..]
+                .iter()
+                .any(|&p| on_screen(p, 0.03))
+        {
             let (angle, r) = path[path.len() - 1];
             let push = self.push / f32::hypot(out, around);
-            let pull = around * around / r - 1.0 / (r * r);
+            let pull = around * around / r - 1.0 / r;
             let drag = -out * around / r;
             out += (pull + push * out) * STEP;
             around += (drag + push * around) * STEP;
@@ -169,7 +174,8 @@ pub fn draw(p: &mut Paint, t: f32) {
     if screen.area() == 0 {
         return;
     }
-    let edge = (w / unit, h / unit);
+    // One column more, for the width of the arcs in a small window.
+    let edge = ((w + 1.0) / unit, (h + 1.0) / unit);
     let flights = DOGS.map(|dog| dog.fly(t, edge));
     for row in 0..screen.height {
         for col in 0..screen.width {
@@ -237,12 +243,11 @@ mod tests {
     }
 
     #[test]
-    fn the_sundogs_turn_slower_the_farther_they_get() {
+    fn the_sundogs_spiral_out_for_more_than_a_turn() {
         for dog in &DOGS {
             let (path, tail) = dog.path((1.7, 1.0));
-            let turned: Vec<f32> = path[tail..].windows(2).map(|p| p[1].0 - p[0].0).collect();
-            assert!(turned.iter().all(|&a| a > 0.0));
-            assert!(turned[turned.len() - 1] < turned[0] / 2.0);
+            assert!(path[path.len() - 1].0 - dog.angle > TAU);
+            assert!(path[tail..].windows(2).all(|p| p[1].0 > p[0].0));
             assert!(path[tail..].windows(2).all(|p| p[1].1 >= p[0].1));
         }
     }
