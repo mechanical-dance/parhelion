@@ -1,5 +1,5 @@
-//! The last thing on the screen: a parhelion in the theme's colours. Two arcs of a ring, each with
-//! a sundog, spin clockwise around the sun and outward until they are off the screen.
+//! The last thing on the screen: a parhelion in the theme's colours. Two sundogs circle the sun
+//! clockwise, pick up speed until they escape it, and leave the screen, each on its own way.
 
 use std::{
     f32::consts::{FRAC_PI_2, PI, TAU},
@@ -10,33 +10,36 @@ use helix_view::graphics::Rect;
 
 use super::{look::Look, paint::*};
 
-pub const LENGTH: Duration = Duration::from_millis(300);
+pub const LENGTH: Duration = Duration::from_millis(500);
 /// How long one picture stays.
 pub const FRAME: Duration = Duration::from_millis(8);
 
-/// How far everything turns. More than once around happens before the sundogs reach the edge.
-const TURN: f32 = 4.0 * PI;
+/// How hard the sundogs push forward. The sun's pull at a distance of 1 is 1. Less makes them go
+/// around more often before they escape, and faster at the start.
+const PUSH: f32 = 0.25;
+/// The time between two points of a path.
+const STEP: f32 = 0.01;
 
-/// Part of a ring with its sundog. Lengths are in halves of the screen's height, and angles go
-/// clockwise from the right.
-struct Arc {
+/// A sundog and its arc. Lengths are in halves of the screen's height, and angles go clockwise
+/// from the right.
+struct Dog {
     radius: f32,
-    dog: f32,
-    /// How far the arc reaches from the sundog, against the clock and with it.
+    angle: f32,
+    /// How far the arc reaches behind it, and ahead of it at the start.
     back: f32,
     ahead: f32,
 }
 
-const ARCS: [Arc; 2] = [
-    Arc {
+const DOGS: [Dog; 2] = [
+    Dog {
         radius: 0.5,
-        dog: PI,
+        angle: PI,
         back: 1.15,
         ahead: 1.15,
     },
-    Arc {
+    Dog {
         radius: 0.66,
-        dog: 0.42,
+        angle: 0.42,
         back: 1.2,
         ahead: 0.0,
     },
@@ -45,55 +48,100 @@ const SUN: f32 = 0.125;
 const SUN_RAYS: f32 = 0.27;
 const DOG: f32 = 0.2;
 
-impl Arc {
-    /// The radius and the sundog's angle, `t` of the way through. It spins evenly, stays close at
-    /// first and then shoots out.
-    fn at(&self, t: f32, far: f32) -> (f32, f32) {
-        let end = far + DOG * 1.5;
-        (
-            self.radius + (end - self.radius) * t.powi(3),
-            self.dog + TURN * t,
-        )
+/// Where a sundog is at one moment, and the line it flies along.
+struct Flight {
+    /// Angle and distance from the sun, `STEP` apart in time. The angle only grows.
+    line: Vec<(f32, f32)>,
+    /// Where on the line the sundog is.
+    at: usize,
+}
+
+impl Dog {
+    /// The whole way, and how many steps of it the arc is long. It ends when the arc's end is
+    /// `far` from the sun.
+    fn path(&self, far: f32) -> (Vec<(f32, f32)>, usize) {
+        // Until it starts pushing, it is on a circular orbit.
+        let speed = self.radius.powf(-0.5);
+        let turn = speed / self.radius * STEP;
+        let tail = (self.back / turn) as usize;
+        let mut path: Vec<_> = (0..=tail)
+            .map(|i| (self.angle - (tail - i) as f32 * turn, self.radius))
+            .collect();
+        let (mut out, mut around) = (0.0, speed);
+        while path[path.len() - 1 - tail].1 < far {
+            let (angle, r) = path[path.len() - 1];
+            let push = PUSH / f32::hypot(out, around);
+            let pull = around * around / r - 1.0 / (r * r);
+            let drag = -out * around / r;
+            out += (pull + push * out) * STEP;
+            around += (drag + push * around) * STEP;
+            path.push((angle + around / r * STEP, r + out * STEP));
+        }
+        (path, tail)
+    }
+
+    /// `t` of the way through (0 to 1).
+    fn fly(&self, t: f32, far: f32) -> Flight {
+        let (path, tail) = self.path(far);
+        let at = tail + (t * (path.len() - 1 - tail) as f32).round() as usize;
+        // The part of the arc that is ahead at the start stays, and the sundog flies along it.
+        let ahead = path.partition_point(|p| p.0 < self.angle + self.ahead);
+        let end = ahead.clamp(at + 1, path.len().max(at + 1));
+        Flight {
+            line: path[at - tail..end].to_vec(),
+            at: tail,
+        }
     }
 }
 
-/// A star with four points and hollow sides: under 1 inside.
+impl Flight {
+    /// How far a point is from the line, and how far along it is: -1 at the back, 0 at the
+    /// sundog, 1 at the front.
+    fn near(&self, x: f32, y: f32) -> Option<(f32, f32)> {
+        let (first, dog) = (self.line[0].0, self.line[self.at].0);
+        let last = self.line[self.line.len() - 1].0;
+        let angle = first + (y.atan2(x) - first).rem_euclid(TAU);
+        let i = self.line.partition_point(|p| p.0 < angle);
+        if i == 0 || i == self.line.len() {
+            return None;
+        }
+        let ((a, r), (b, s)) = (self.line[i - 1], self.line[i]);
+        let steep = (s - r) / (b - a);
+        let r = r + (angle - a) * steep;
+        // The line is not a circle, so straight up is not the shortest way to it.
+        let off = (x.hypot(y) - r).abs() / (steep / r).hypot(1.0);
+        let reach = if angle < dog { dog - first } else { last - dog };
+        Some((off, (angle - dog) / reach))
+    }
+}
+
+/// A star with four/// A star with four points and hollow sides: under 1 inside.
 fn star(u: f32, v: f32, reach: f32) -> f32 {
     ((u.abs() / reach).sqrt() + (v.abs() / reach).sqrt()).powi(2)
 }
 
-/// The light at a point `x`, `y` from the sun, `t` of the way through (0 to 1). `far` is the
-/// distance to the corners, and `fine` the width of a column.
-fn light_at(x: f32, y: f32, t: f32, far: f32, fine: f32, look: &Look) -> Option<C> {
+/// The light at a point `x`, `y` from the sun, `t` of the way through (0 to 1). `fine` is the width
+/// of a column.
+fn light_at(x: f32, y: f32, t: f32, flights: &[Flight], fine: f32, look: &Look) -> Option<C> {
     let d = x.hypot(y);
-    let glare = |c: C, t: f32| mix(look.text, c, t);
 
-    // The sun goes out while the rings leave.
+    // The sun goes out while the sundogs leave.
     let sun = 1.0 - ((t - 0.45) / 0.5).clamp(0.0, 1.0).powi(2);
     if sun > 0.0 && (d < SUN * sun || star(x, y, SUN_RAYS * sun) < 1.0) {
-        return Some(glare(look.cursor, d / SUN_RAYS));
+        return Some(mix(look.text, look.cursor, d / SUN_RAYS));
     }
 
-    for arc in &ARCS {
-        let (radius, dog) = arc.at(t, far);
-        if (d - radius).abs() > DOG {
-            continue;
-        }
-        // The sundog turns with its ring. Its light is split from the sun's side outward.
-        let (sin, cos) = dog.sin_cos();
+    for flight in flights {
+        let (angle, radius) = flight.line[flight.at];
+        let (sin, cos) = angle.sin_cos();
         let (u, v) = (x * cos + y * sin - radius, y * cos - x * sin);
         if star(u, v, DOG) < 1.0 {
-            let split = around(&look.ring, 0.42 - 0.4 * u / DOG);
-            return Some(glare(split, 0.25 + 2.5 * u.hypot(v) / DOG));
+            return Some(look.accent);
         }
-        let from = (y.atan2(x) - dog + PI).rem_euclid(TAU) - PI;
-        let reach = if from < 0.0 { arc.back } else { arc.ahead };
-        if from.abs() < reach {
-            let along = from / reach;
+        if let Some((off, along)) = flight.near(x, y) {
             // The line gets thinner toward its ends.
-            let wide = 0.012 * (along * FRAC_PI_2).cos() + 0.4 * fine;
-            if (d - radius).abs() < wide {
-                return Some(around(&look.ring, 0.42 + 0.4 * along));
+            if off < 0.012 * (along * FRAC_PI_2).cos() + 0.4 * fine {
+                return Some(look.accent);
             }
         }
     }
@@ -113,7 +161,11 @@ pub fn draw(p: &mut Paint, t: f32) {
     // A cell is twice as tall as it is wide.
     let (w, h) = (screen.width as f32 / 2.0, screen.height as f32);
     let unit = w.min(h);
+    if screen.area() == 0 {
+        return;
+    }
     let far = w.hypot(h) / unit;
+    let flights = DOGS.map(|dog| dog.fly(t, far));
     for row in 0..screen.height {
         for col in 0..screen.width {
             // Four samples in each quarter soften the edges.
@@ -124,7 +176,7 @@ pub fn draw(p: &mut Paint, t: f32) {
                     let down = (q / 2) as f32 + (i / 2) as f32 * 0.5 + 0.25;
                     let x = (col as f32 + right - w) / unit;
                     let y = (row as f32 * 2.0 + down - h) / unit;
-                    if let Some(c) = light_at(x, y, t, far, 1.0 / unit, &look) {
+                    if let Some(c) = light_at(x, y, t, &flights, 1.0 / unit, &look) {
                         hits += 1.0;
                         sum = [0, 1, 2].map(|k| sum[k] + c[k]);
                     }
@@ -180,17 +232,13 @@ mod tests {
     }
 
     #[test]
-    fn the_sundogs_go_around_once_before_they_leave() {
-        // The distance to the corners in a square window, a usual one and a wide one.
-        for far in [1.42, 2.0, 2.7] {
-            for arc in &ARCS {
-                let turned = (0..=1000)
-                    .map(|i| arc.at(i as f32 / 1000.0, far))
-                    .take_while(|at| at.0 < 1.0)
-                    .last()
-                    .map_or(0.0, |at| at.1 - arc.dog);
-                assert!(turned >= TAU, "{far} {turned}");
-            }
+    fn the_sundogs_turn_slower_the_farther_they_get() {
+        for dog in &DOGS {
+            let (path, tail) = dog.path(2.0);
+            let turned: Vec<f32> = path[tail..].windows(2).map(|p| p[1].0 - p[0].0).collect();
+            assert!(turned.iter().all(|&a| a > 0.0));
+            assert!(turned[turned.len() - 1] < turned[0] / 3.0);
+            assert!(path[tail..].windows(2).all(|p| p[1].1 >= p[0].1));
         }
     }
 }
