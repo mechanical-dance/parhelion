@@ -12,10 +12,10 @@ use super::{look::Look, paint::*};
 
 pub const LENGTH: Duration = Duration::from_millis(300);
 /// How long one picture stays.
-pub const FRAME: Duration = Duration::from_millis(16);
+pub const FRAME: Duration = Duration::from_millis(8);
 
-/// How far everything turns on the way out.
-const TURN: f32 = 0.6 * PI;
+/// How far everything turns. More than once around happens before the sundogs reach the edge.
+const TURN: f32 = 4.0 * PI;
 
 /// Part of a ring with its sundog. Lengths are in halves of the screen's height, and angles go
 /// clockwise from the right.
@@ -29,13 +29,13 @@ struct Arc {
 
 const ARCS: [Arc; 2] = [
     Arc {
-        radius: 0.56,
+        radius: 0.5,
         dog: PI,
         back: 1.15,
         ahead: 1.15,
     },
     Arc {
-        radius: 0.76,
+        radius: 0.66,
         dog: 0.42,
         back: 1.2,
         ahead: 0.0,
@@ -44,6 +44,18 @@ const ARCS: [Arc; 2] = [
 const SUN: f32 = 0.125;
 const SUN_RAYS: f32 = 0.27;
 const DOG: f32 = 0.2;
+
+impl Arc {
+    /// The radius and the sundog's angle, `t` of the way through. It spins evenly, stays close at
+    /// first and then shoots out.
+    fn at(&self, t: f32, far: f32) -> (f32, f32) {
+        let end = far + DOG * 1.5;
+        (
+            self.radius + (end - self.radius) * t.powi(3),
+            self.dog + TURN * t,
+        )
+    }
+}
 
 /// A star with four points and hollow sides: under 1 inside.
 fn star(u: f32, v: f32, reach: f32) -> f32 {
@@ -62,13 +74,11 @@ fn light_at(x: f32, y: f32, t: f32, far: f32, fine: f32, look: &Look) -> Option<
         return Some(glare(look.cursor, d / SUN_RAYS));
     }
 
-    let out = t * t;
     for arc in &ARCS {
-        let radius = arc.radius + (far + DOG * 1.5 - arc.radius) * out;
+        let (radius, dog) = arc.at(t, far);
         if (d - radius).abs() > DOG {
             continue;
         }
-        let dog = arc.dog + TURN * out;
         // The sundog turns with its ring. Its light is split from the sun's side outward.
         let (sin, cos) = dog.sin_cos();
         let (u, v) = (x * cos + y * sin - radius, y * cos - x * sin);
@@ -167,5 +177,20 @@ mod tests {
         let start = lit(200, 60, 0.0);
         assert!(start.contains(&(100, 30)));
         assert!(start.iter().all(|&(_, y)| y > 0 && y < 59));
+    }
+
+    #[test]
+    fn the_sundogs_go_around_once_before_they_leave() {
+        // The distance to the corners in a square window, a usual one and a wide one.
+        for far in [1.42, 2.0, 2.7] {
+            for arc in &ARCS {
+                let turned = (0..=1000)
+                    .map(|i| arc.at(i as f32 / 1000.0, far))
+                    .take_while(|at| at.0 < 1.0)
+                    .last()
+                    .map_or(0.0, |at| at.1 - arc.dog);
+                assert!(turned >= TAU, "{far} {turned}");
+            }
+        }
     }
 }
