@@ -14,7 +14,7 @@ use super::{
     frame::{place, Grab, Hit},
     menu::{self, ContextMenu},
     paint::has,
-    panel::{Reply, Side},
+    panel::{Open, Reply, Side},
 };
 use crate::{
     commands::{self, MappableCommand},
@@ -164,6 +164,9 @@ impl EditorView {
         match reply {
             Reply::Done | Reply::Pass => {}
             Reply::Editor => self.frame.set_focus(None),
+            Reply::Terminal(dir) => {
+                self.frame.open_terminal(Open::Shell(Some(dir)));
+            }
             Reply::Menu(x, y, items) => {
                 self.frame.set_focus(Some(side));
                 return ContextMenu::open(x, y, items);

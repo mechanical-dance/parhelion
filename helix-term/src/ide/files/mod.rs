@@ -668,6 +668,7 @@ impl Files {
                 item("Copy full path", "", "copy-full"),
                 item("Copy name", "", "copy-name"),
                 item("Reveal in Finder", "", "finder"),
+                item("Open in Terminal", "", "terminal"),
             ]);
         }
         items.extend([
@@ -705,6 +706,13 @@ impl Files {
                         false
                     });
                 }
+            }
+            "terminal" => {
+                let dir = self.folder_for(on.as_deref());
+                if dir.is_dir() {
+                    return Reply::Terminal(dir);
+                }
+                editor.set_error(format!("Not there any more: {}", self.shown(&dir)));
             }
             "expand" => self.expand_level(),
             "fold-all" => self.fold_all(),

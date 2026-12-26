@@ -748,3 +748,43 @@ async fn a_click_while_typing_ends_the_typing() -> anyhow::Result<()> {
     assert_eq!(ph.text().trim_end(), "", "and it can be undone");
     Ok(())
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_terminal_opens_in_a_folder_from_the_menu() -> anyhow::Result<()> {
+    let (mut ph, _) = project(&["outer/inner/file.txt", "outer/other.txt"]).await;
+    let script = "printf 'at:%s.\\n' \"$(basename \"$PWD\")\"; exec cat";
+    let panel = helix_term::ide::Terminal::running(
+        helix_term::ide::Kind::Terminal,
+        &["/bin/sh", "-c", script],
+    );
+    ph.frame().replace(Box::new(panel));
+    ph.wait_until("the tree", |ph| ph.shows("outer")).await;
+
+    // On a folder: there.
+    ph.keys("<ret>").await;
+    ph.wait_until("the folder", |ph| ph.shows("inner")).await;
+    ph.keys("O").await;
+    let (x, y) = ph.find("Open in Terminal");
+    ph.click(LEFT, x, y).await;
+    assert_eq!(ph.focused(), Some("terminal"));
+    ph.wait_until("the shell", |ph| ph.shows("at:outer.")).await;
+
+    // On a file: in its folder, in a terminal of its own.
+    ph.keys("<F1>jj").await;
+    assert_eq!(ph.chosen(), "other.txt");
+    let (x, y) = ph.find("other.txt");
+    ph.click(RIGHT, x, y).await;
+    ph.keys("<esc>").await;
+    ph.keys("kl").await;
+    ph.wait_until("the file", |ph| ph.shows("file.txt")).await;
+    ph.keys("j").await;
+    assert_eq!(ph.chosen(), "file.txt");
+    ph.keys("O").await;
+    let (x, y) = ph.find("Open in Terminal");
+    ph.click(LEFT, x, y).await;
+    ph.wait_until("the second shell", |ph| ph.shows("at:inner."))
+        .await;
+    assert_eq!(ph.focused(), Some("terminal"));
+    assert!(ph.shows("outer") && ph.shows("inner"), "both are named");
+    Ok(())
+}

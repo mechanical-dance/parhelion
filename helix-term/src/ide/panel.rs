@@ -40,6 +40,8 @@ pub enum Reply {
     Pass,
     /// Put the focus back in the editor.
     Editor,
+    /// Go to a new shell in this folder.
+    Terminal(PathBuf),
     /// Open a context menu at this cell.
     Menu(u16, u16, Vec<Item>),
     /// Put this over everything, such as a prompt. If it takes the editor somewhere, focus
