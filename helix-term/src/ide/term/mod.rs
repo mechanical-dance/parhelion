@@ -80,13 +80,23 @@ impl Terminal {
     }
 
     fn start(&mut self, size: (u16, u16), look: &Look, cx: &Context) {
-        let workspace = helix_loader::find_workspace().0;
-        let mut cwd = workspace.clone();
+        let mut cwd = helix_loader::find_workspace().0;
         let redraw = helix_event::redraw_requester();
+        if self.kind == Kind::Chat {
+            cwd = chat_dir(cx.editor).unwrap_or(cwd);
+            self.socket = agent::Socket::listen(
+                &helix_loader::cache_dir().join("ipc"),
+                helix_event::redraw_requester(),
+            );
+        }
+        let socket = self.socket.as_ref().map(|s| s.path().to_owned());
         let launch: Launch = if let Some(argv) = self.stand_in.clone() {
             Box::new(move || {
                 let mut command = CommandBuilder::new(&argv[0]);
                 command.args(&argv[1..]);
+                if let Some(socket) = socket {
+                    command.env("HELIX_IDE_SOCKET", socket);
+                }
                 command
             })
         } else {
@@ -100,11 +110,7 @@ impl Terminal {
                     Box::new(move || lazygit(&file, &yaml))
                 }
                 Kind::Chat => {
-                    cwd = chat_dir(cx.editor).unwrap_or(workspace);
                     let cache = helix_loader::cache_dir();
-                    self.socket =
-                        agent::Socket::listen(&cache.join("ipc"), helix_event::redraw_requester());
-                    let socket = self.socket.as_ref().map(|s| s.path().to_owned());
                     Box::new(move || chat(&cache, socket.as_deref()))
                 }
             }

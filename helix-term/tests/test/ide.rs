@@ -15,6 +15,7 @@ use tokio_stream::wrappers::UnboundedReceiverStream;
 use super::*;
 
 mod problems;
+mod terminal;
 
 const LEFT: MouseButton = MouseButton::Left;
 const RIGHT: MouseButton = MouseButton::Right;
@@ -193,8 +194,15 @@ async fn panels_keep_keys_from_the_editor() -> anyhow::Result<()> {
         assert_eq!(ph.focused(), Some(id));
         assert_eq!(ph.text(), before);
         assert_eq!(ph.editor().tree.views().count(), 1);
-        ph.keys("<esc>").await;
-        assert_eq!(ph.focused(), None, "esc goes back to the editor");
+        // Esc belongs to the program in a terminal panel.
+        if ["git", "terminal", "chat"].contains(&id) {
+            ph.keys("<esc>").await;
+            assert_eq!(ph.focused(), Some(id));
+            ph.keys("<Cmd-{>").await;
+        } else {
+            ph.keys("<esc>").await;
+        }
+        assert_eq!(ph.focused(), None, "back to the editor");
     }
     ph.keys("x").await;
     assert_ne!(ph.text(), "", "the editor still works");
@@ -220,7 +228,7 @@ async fn focus_goes_round_the_open_panels() -> anyhow::Result<()> {
 #[tokio::test(flavor = "multi_thread")]
 async fn every_line_can_be_dragged() -> anyhow::Result<()> {
     let mut ph = Ph::new(AppBuilder::new(), 140, 50).await;
-    ph.keys("<F1><F4><F5><esc>").await;
+    ph.keys("<F1><F4><F5><Cmd-{>").await;
 
     let was = ph.side(Side::Left);
     ph.drag((was.right(), 9), (was.right() + 7, 12)).await;
@@ -297,7 +305,7 @@ async fn it_survives_any_screen() -> anyhow::Result<()> {
     let text = "fn main() {\n    some_long_line(\"日本語 and then some more\");\n}\n".repeat(40);
     let text = text.replacen('f', "#[f|]#", 1);
     let mut ph = Ph::new(AppBuilder::new().with_input_text(text), 140, 50).await;
-    ph.keys("<F1><F4><F5><esc><C-w>v<C-w>s").await;
+    ph.keys("<F1><F4><F5><Cmd-{><C-w>v<C-w>s").await;
     let sizes = [
         (1, 1),
         (2, 2),
@@ -344,7 +352,7 @@ async fn it_survives_any_screen() -> anyhow::Result<()> {
 async fn splits_work_inside_the_frame() -> anyhow::Result<()> {
     for (w, h) in [(160, 50), (64, 24)] {
         let mut ph = Ph::new(AppBuilder::new().with_input_text("#[o|]#ne\ntwo"), w, h).await;
-        ph.keys("<F1><F4><F5><esc>").await;
+        ph.keys("<F1><F4><F5><Cmd-{>").await;
         let count = |ph: &Ph| ph.editor().tree.views().count();
         let focus = |ph: &Ph| ph.editor().tree.focus;
 
@@ -379,7 +387,7 @@ async fn splits_work_inside_the_frame() -> anyhow::Result<()> {
         }
 
         // Going to a panel and back keeps the split that was in use.
-        ph.keys("<F2><esc>").await;
+        ph.keys("<F2><Cmd-{><Cmd-{>").await;
         assert_eq!(focus(&ph), left);
         // A click on another split goes there.
         let area = ph.editor().tree.get(right).area;
