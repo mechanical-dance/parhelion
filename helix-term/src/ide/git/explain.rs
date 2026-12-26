@@ -52,8 +52,8 @@ pub fn plain(doing: Doing, out: &str) -> String {
     } else if has("[rejected]") || has("non-fast-forward") || has("fetch first") {
         "the remote has commits you don't have. Pull first (Cmd+T)"
     } else if has("Need to specify how to reconcile") || has("Not possible to fast-forward") {
-        "your branch and the remote have both moved, and git isn't set to join them. \
-         In the terminal: git config pull.rebase false (merge) or true (rebase)"
+        "you and the remote both have new commits, and your git settings allow no merge. \
+         Merge or rebase in lazygit (F2)"
     } else if has("would be overwritten") {
         "your uncommitted changes would be overwritten. Commit them first"
     } else if has("no tracking information") {

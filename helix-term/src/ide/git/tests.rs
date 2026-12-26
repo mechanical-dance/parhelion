@@ -377,6 +377,108 @@ fn a_pull_that_rebases_says_how_to_go_on() {
     );
 }
 
+/// Both sides have a new commit, and git isn't told what to do about that. Theirs changes `a`.
+fn both_moved(mine: &str) -> World {
+    let w = world();
+    let root = &w.repo.root;
+    write(root, "b", "one\n");
+    sh(root, &["add", "b"]);
+    sh(root, &["commit", "-q", "-m", "b"]);
+    push_now(&w.repo).unwrap();
+    let top = root.parent().unwrap();
+    sh(top, &["clone", "-q", &w.remote.to_string_lossy(), "other"]);
+    let other = top.join("other");
+    init(&other);
+    for name in ["a", "b"] {
+        write(&other, name, "theirs\n");
+    }
+    sh(&other, &["commit", "-q", "-am", "theirs"]);
+    sh(&other, &["push", "-q"]);
+    write(root, mine, "mine\n");
+    sh(root, &["add", mine]);
+    sh(root, &["commit", "-q", "-m", "mine"]);
+    sh(root, &["config", "--unset", "pull.rebase"]);
+    w
+}
+
+#[test]
+fn a_pull_merges_what_both_sides_have() {
+    let w = both_moved("new");
+    let root = &w.repo.root;
+    let config = fs::read(w.repo.git.join("config")).unwrap();
+    let mine = sh(root, &["rev-parse", "HEAD"]);
+    assert_eq!(pull_now(&w.repo).unwrap(), "Pulled 1 commit");
+    assert_eq!(sh(root, &["rev-parse", "HEAD^1"]), mine);
+    assert_eq!(sh(root, &["log", "-1", "--format=%s", "HEAD^2"]), "theirs");
+    let message = sh(root, &["log", "-1", "--format=%B"]);
+    assert!(message.starts_with("Merge branch 'main' of "), "{message}");
+    assert_eq!(sh(root, &["status", "--porcelain"]), "");
+    assert_eq!(fs::read(w.repo.git.join("config")).unwrap(), config);
+    assert_eq!(pull_now(&w.repo).unwrap(), "Already up to date");
+}
+
+#[test]
+fn a_pull_with_conflicts_names_the_files_and_leaves_them() {
+    let w = both_moved("a");
+    let root = &w.repo.root;
+    // Another one, which the remote has changed too.
+    write(root, "b", "mine\n");
+    sh(root, &["commit", "-q", "-am", "mine too"]);
+    let mine = sh(root, &["rev-parse", "HEAD"]);
+    let (why, words) = pull_now(&w.repo).unwrap_err();
+    assert_eq!(
+        why,
+        "Pulled, but your changes and the remote's conflict in a, b. \
+         Resolve them and commit (Cmd+K)"
+    );
+    assert!(words.contains("CONFLICT"), "{words}");
+    assert!(w.repo.git.join("MERGE_HEAD").is_file());
+    assert_eq!(sh(root, &["rev-parse", "HEAD"]), mine);
+    assert_eq!(sh(root, &["status", "--porcelain"]), "UU a\nUU b");
+    // Once more changes nothing about it.
+    let (why, _) = pull_now(&w.repo).unwrap_err();
+    assert!(why.contains("a still has conflicts from before"), "{why}");
+    assert!(w.repo.git.join("MERGE_HEAD").is_file());
+
+    let many: String = (1..=12).map(|n| format!("{n}\n")).collect();
+    assert_eq!(names(&many), "1, 2, 3, 4, 5, 6, 7, 8, 9, 10 and 2 more");
+}
+
+#[test]
+fn a_pull_never_overwrites_uncommitted_changes() {
+    let w = both_moved("new");
+    let root = &w.repo.root;
+    let mine = sh(root, &["rev-parse", "HEAD"]);
+    write(root, "a", "not committed\n");
+    let (why, _) = pull_now(&w.repo).unwrap_err();
+    assert!(why.ends_with("overwritten. Commit them first"), "{why}");
+    assert!(!w.repo.git.join("MERGE_HEAD").exists());
+    assert_eq!(sh(root, &["rev-parse", "HEAD"]), mine);
+    assert_eq!(
+        fs::read_to_string(root.join("a")).unwrap(),
+        "not committed\n"
+    );
+    assert_eq!(sh(root, &["status", "--porcelain"]), "M a");
+}
+
+#[test]
+fn the_users_own_pull_settings_win() {
+    let w = both_moved("new");
+    let root = &w.repo.root;
+    let mine = sh(root, &["rev-parse", "HEAD"]);
+    sh(root, &["config", "pull.ff", "only"]);
+    let (why, _) = pull_now(&w.repo).unwrap_err();
+    assert!(why.contains("your git settings allow no merge"), "{why}");
+    assert_eq!(sh(root, &["rev-parse", "HEAD"]), mine);
+    sh(root, &["config", "--unset", "pull.ff"]);
+    // A key without a value means yes. This one is for the branch alone.
+    let config = w.repo.git.join("config");
+    let text = fs::read_to_string(&config).unwrap();
+    fs::write(&config, text + "[branch \"main\"]\n\trebase\n").unwrap();
+    assert_eq!(pull_now(&w.repo).unwrap(), "Pulled 1 commit");
+    assert_eq!(sh(root, &["log", "-2", "--format=%s"]), "mine\ntheirs");
+}
+
 #[test]
 fn a_pull_requests_text_belongs_to_its_branch() {
     let w = world();
@@ -427,7 +529,10 @@ fn push_and_pull_say_what_happened() {
     assert!(why.ends_with("Pull first (Cmd+T)"), "{why}");
 
     let (why, _) = pull_now(&w.repo).unwrap_err();
-    assert!(why.starts_with("Pulled, with conflicts in a."), "{why}");
+    assert_eq!(
+        why,
+        "Pulled, but your changes and the remote's conflict in a. Resolve them and commit (Cmd+K)"
+    );
     // The conflict is not committed with its markers, nor with a file left out.
     let commit = tick(&w.repo, "merge", |t| t);
     let (why, _) = make_commit(&w.repo, &commit).unwrap_err();
