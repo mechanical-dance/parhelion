@@ -20,7 +20,7 @@ use alacritty_terminal::{term::TermMode, vte::ansi::CursorShape};
 use helix_core::Position;
 use helix_view::{
     graphics::{CursorKind, Rect},
-    input::{KeyEvent, MouseEvent, MouseEventKind},
+    input::{KeyEvent, MouseButton, MouseEvent, MouseEventKind},
     keyboard::{KeyCode, KeyModifiers},
     Editor,
 };
@@ -29,7 +29,7 @@ use portable_pty::CommandBuilder;
 use self::{
     screen::Colors,
     session::{Launch, Session},
-    split::{Layout, Places},
+    split::{Between, Layout, Places},
 };
 use super::{
     look::Look,
@@ -100,6 +100,8 @@ pub struct Terminal {
     socket: Option<agent::Socket>,
     /// A mouse button went down on the program and is still down.
     held: bool,
+    /// The line between two programs that the mouse has hold of.
+    dragged: Option<Between>,
 }
 
 impl Terminal {
@@ -117,6 +119,7 @@ impl Terminal {
             theme: None,
             socket: None,
             held: false,
+            dragged: None,
         }
     }
 
@@ -249,6 +252,32 @@ impl Terminal {
         }
         let at = ids.iter().position(|&id| id == tab.current).unwrap_or(0);
         self.go_to(ids[(at + if forward { 1 } else { n - 1 }) % n]);
+        true
+    }
+
+    fn move_line(&mut self, line: Between, to: u16, area: Rect) {
+        if let Some(tab) = self.tabs.get_mut(self.tab) {
+            tab.layout.move_line(line, to, area, tab.current);
+        }
+    }
+
+    /// Move an edge of the current program, by as much as a key moves the edge of a panel. False
+    /// when it has none there but the panel's.
+    fn move_edge(&mut self, dx: i32, dy: i32) -> bool {
+        let Some(tab) = self.tabs.get(self.tab) else {
+            return false;
+        };
+        let line = tab.layout.line_of(tab.current, dy != 0);
+        let lines = self.places(self.area).lines;
+        let Some(line) = lines.iter().find(|l| Some(l.between) == line) else {
+            return false;
+        };
+        let to = if line.level {
+            i32::from(line.area.y) + dy
+        } else {
+            i32::from(line.area.x) + dx * 2
+        };
+        self.move_line(line.between, to.max(0) as u16, self.area);
         true
     }
 
@@ -685,7 +714,19 @@ impl Panel for Terminal {
 
     /// Zellij's keys, for the terminals in here.
     fn own_key(&mut self, key: KeyEvent, cx: &mut Context) -> bool {
-        if self.kind != Kind::Terminal || key.modifiers != KeyModifiers::SUPER {
+        if self.kind != Kind::Terminal {
+            return false;
+        }
+        if key.modifiers == KeyModifiers::CONTROL | KeyModifiers::SHIFT {
+            return match key.code {
+                KeyCode::Left => self.move_edge(-1, 0),
+                KeyCode::Right => self.move_edge(1, 0),
+                KeyCode::Up => self.move_edge(0, -1),
+                KeyCode::Down => self.move_edge(0, 1),
+                _ => false,
+            };
+        }
+        if key.modifiers != KeyModifiers::SUPER {
             return false;
         }
         match key.code {
@@ -738,20 +779,42 @@ impl Panel for Terminal {
         if inset(area).area() == 0 {
             return Reply::Done;
         }
+        if let Some(line) = self.dragged {
+            match event.kind {
+                MouseEventKind::Drag(_) => {
+                    let lines = self.places(area).lines;
+                    if let Some(found) = lines.iter().find(|l| l.between == line) {
+                        let to = if found.level { event.row } else { event.column };
+                        self.move_line(line, to, area);
+                    }
+                    return Reply::Done;
+                }
+                MouseEventKind::Up(_) => {
+                    self.dragged = None;
+                    return Reply::Done;
+                }
+                MouseEventKind::Down(_) => self.dragged = None,
+                _ => {}
+            }
+        }
         let was = self.tabs.get(self.tab).map(|tab| tab.current);
         // A press goes to the program it is on, and so do the keys from then on. The wheel turns
         // what is under it, and nothing else changes.
         if !matches!(event.kind, MouseEventKind::Drag(_) | MouseEventKind::Up(_)) {
-            let places = self.places(area).terminals;
-            let under = places
-                .iter()
-                .find(|(_, r)| has(*r, event.column, event.row));
+            let places = self.places(area);
+            let (x, y) = (event.column, event.row);
+            let under = places.terminals.iter().find(|(_, r)| has(*r, x, y));
             match under {
                 Some((id, _)) if Some(*id) == was => {}
                 Some((id, _)) if !matches!(event.kind, MouseEventKind::Moved) => self.go_to(*id),
                 Some(_) => return Reply::Pass,
-                // On a line between them.
-                None => return Reply::Done,
+                None => {
+                    if event.kind == MouseEventKind::Down(MouseButton::Left) {
+                        let line = places.lines.iter().find(|l| has(l.area, x, y));
+                        self.dragged = line.map(|l| l.between);
+                    }
+                    return Reply::Done;
+                }
             }
         }
         let reply = self.mouse_on_current(event, inset(self.place(area)));

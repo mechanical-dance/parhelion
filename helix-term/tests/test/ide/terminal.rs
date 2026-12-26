@@ -755,3 +755,45 @@ async fn a_lone_terminal_leaves_the_file_keys_alone() -> anyhow::Result<()> {
     assert_eq!(ph.focused(), None);
     Ok(())
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn splits_resize_like_panels() -> anyhow::Result<()> {
+    let script = "trap 'echo is $(stty size).' WINCH; echo pid=$$.; while :; do sleep 0.05; done";
+    let mut ph = with_program(Which::Terminal, script).await;
+    ph.keys("<F3><Cmd-d>").await;
+    wait_until(&mut ph, "both", |ph| count(ph, "pid=") == 2).await;
+    let r = ph.side(Side::Bottom);
+    let line = |ph: &mut Ph| {
+        let row = ph.screen()[r.bottom() as usize - 1].clone();
+        row.chars().position(|c| c == '│').unwrap() as u16
+    };
+    let at = line(&mut ph);
+
+    // The line follows the mouse, and the programs hear of it.
+    ph.drag((at, r.y + 3), (30, r.y + 5)).await;
+    assert_eq!(line(&mut ph), 30);
+    wait_for(&mut ph, &format!("is {} 28.", r.height - 1)).await;
+    // The keys take the same steps as at the edge of a panel, from either side.
+    ph.keys("<C-S-right><C-S-right><C-S-left>").await;
+    assert_eq!(line(&mut ph), 32);
+    ph.keys("<Cmd-[><C-S-right>").await;
+    assert_eq!(line(&mut ph), 34);
+    assert_eq!(ph.focused(), Some("terminal"));
+
+    // Up and down move what is above: the panel's edge, or the line to the split above.
+    ph.keys("<C-S-up>").await;
+    let taller = ph.side(Side::Bottom);
+    assert_eq!(taller.height, r.height + 1);
+    ph.keys("<Cmd-D>").await;
+    wait_until(&mut ph, "the third", |ph| ph.shows("─┤")).await;
+    let (_, y) = ph.find("─┤");
+    ph.keys("<C-S-up><C-S-up>").await;
+    assert_eq!(ph.find("─┤").1, y - 2);
+    assert_eq!(ph.side(Side::Bottom), taller, "the panel stays");
+    // Pulled out of the panel, it stops while there is something of both.
+    ph.drag((5, y - 2), (5, 0)).await;
+    assert_eq!(ph.find("─┤").1, taller.y + 1 + 2);
+    ph.drag((34, r.bottom() - 1), (0, 0)).await;
+    assert_eq!(line(&mut ph), 10);
+    Ok(())
+}
