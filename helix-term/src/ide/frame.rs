@@ -14,7 +14,7 @@ use helix_loader::workspace_trust::TrustQuery;
 use super::{
     git_state::{Git, Status},
     paint::{has, rgb, C},
-    panel::{self, Panel, Side},
+    panel::{self, Panel, Request, Side},
     state::Memory,
 };
 
@@ -69,6 +69,16 @@ impl Areas {
     }
 }
 
+/// What [`Frame::describe`] says about a side.
+pub struct Described {
+    pub shown: bool,
+    pub focused: bool,
+    pub size: u16,
+    /// The panel it shows, or showed last.
+    pub active: &'static str,
+    pub tabs: Vec<&'static str>,
+}
+
 /// Something in a title row that can be clicked.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Hit {
@@ -120,6 +130,8 @@ pub struct Frame {
     pub(super) terminal: Option<C>,
     pub(super) memory: Memory,
     git: Git,
+    /// The panel that had focus at the last frame.
+    had_focus: Option<usize>,
 }
 
 impl Default for Frame {
@@ -156,6 +168,7 @@ impl Default for Frame {
             terminal: None,
             memory: Memory::default(),
             git: Git::default(),
+            had_focus: None,
         }
     }
 }
@@ -215,6 +228,78 @@ impl Frame {
         self.shown(side).is_some()
     }
 
+    /// Close a panel, if its side is showing it.
+    pub fn close(&mut self, id: &str) {
+        let Some(i) = self.find(id) else { return };
+        let side = self.panels[i].side();
+        if self.slots[side as usize].panel == i {
+            self.hide(side);
+        }
+    }
+
+    pub fn hide(&mut self, side: Side) {
+        self.slots[side as usize].open = false;
+        if self.focus == Some(side) {
+            self.set_focus(None);
+        }
+    }
+
+    /// Show what a side holds, and give it focus if asked to.
+    pub fn reveal(&mut self, side: Side, focus: bool) {
+        self.slots[side as usize].open = true;
+        if focus {
+            self.set_focus(Some(side));
+        }
+    }
+
+    /// One side, for telling the chat about it.
+    pub fn describe(&self, side: Side) -> Described {
+        let slot = self.slots[side as usize];
+        let area = self.areas().side(side);
+        let size = area.map_or(slot.size, |r| match side {
+            Side::Bottom => r.height,
+            Side::Left | Side::Right => r.width,
+        });
+        let tabs = self.panels.iter().filter(|p| p.side() == side);
+        Described {
+            shown: area.is_some(),
+            focused: self.focus() == Some(side),
+            size,
+            active: self.panels[slot.panel].id(),
+            tabs: tabs.map(|p| p.id()).collect(),
+        }
+    }
+
+    /// Put another panel in the place of the one with its id.
+    #[cfg(feature = "integration")]
+    pub fn replace(&mut self, panel: Box<dyn Panel>) {
+        if let Some(i) = self.find(panel.id()) {
+            self.panels[i] = panel;
+        }
+    }
+
+    /// Hear what the panels have to say, and tell them what may have changed.
+    pub(super) fn attend(&mut self, cx: &mut crate::compositor::Context) {
+        for i in 0..self.panels.len() {
+            match self.panels[i].request() {
+                None => {}
+                Some(Request::Close) => {
+                    let id = self.panels[i].id();
+                    self.close(id);
+                }
+                Some(Request::Run(run)) => run(self, cx),
+            }
+        }
+        let focus = self.focus().and_then(|side| self.shown(side));
+        let left = std::mem::replace(&mut self.had_focus, focus).filter(|&i| Some(i) != focus);
+        if left.is_some_and(|i| self.panels[i].changes_files()) {
+            self.files_changed(false);
+        }
+        for panel in &mut self.panels {
+            panel.update(cx.editor);
+        }
+    }
+
     /// Move focus through what is open, in screen order: left, editor, right, bottom.
     pub fn step(&mut self, back: bool) {
         let mut all = vec![
@@ -254,7 +339,7 @@ impl Frame {
         self.set_size(side, size);
     }
 
-    fn set_size(&mut self, side: Side, size: i32) {
+    pub(super) fn set_size(&mut self, side: Side, size: i32) {
         self.slots[side as usize].size = self.fit(side, size.clamp(0, u16::MAX as i32) as u16);
     }
 

@@ -22,10 +22,13 @@ mod scan;
 pub use scan::set_project;
 pub mod state;
 pub mod status;
+mod term;
+#[cfg(feature = "integration")]
+pub use term::{Kind, Terminal};
 pub mod themes;
 
 pub use frame::{Areas, Frame, Hit};
-pub use panel::{Panel, Reply, Side};
+pub use panel::{Panel, Reply, Request, Side};
 
 use helix_view::{document::Mode, info::Info, Editor};
 use tui::buffer::Buffer as Surface;

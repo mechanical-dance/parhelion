@@ -8,7 +8,13 @@ use helix_view::{
     Editor,
 };
 
-use super::{menu::Item, paint::Paint, problems::Problems};
+use super::{
+    menu::Item,
+    paint::Paint,
+    problems::Problems,
+    term::{Kind, Terminal},
+    Frame,
+};
 use crate::{compositor::Context, key};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -33,6 +39,16 @@ pub enum Reply {
     Menu(u16, u16, Vec<Item>),
 }
 
+/// What a panel asks of the frame.
+pub enum Request {
+    /// What it showed is over: close it.
+    Close,
+    /// Do something that takes the whole frame and the editor.
+    Run(Job),
+}
+
+pub type Job = Box<dyn FnOnce(&mut Frame, &mut Context)>;
+
 pub trait Panel {
     /// Used to open and remember it.
     fn id(&self) -> &'static str;
@@ -48,6 +64,18 @@ pub trait Panel {
 
     /// Before every frame, shown or not: what the title row says may depend on the editor.
     fn update(&mut self, _editor: &Editor) {}
+
+    /// Before every frame, shown or not. A panel whose own threads have news asks for a redraw
+    /// and hands it over here.
+    fn request(&mut self) -> Option<Request> {
+        None
+    }
+
+    /// True for a panel that can change files or the repository, such as one with a program in
+    /// it. Everyone is told to look again when the focus leaves it.
+    fn changes_files(&self) -> bool {
+        false
+    }
 
     /// One of the typed commands that belongs to this panel.
     fn command(&mut self, _name: &str, _editor: &mut Editor) {}
@@ -132,9 +160,9 @@ pub fn all() -> Vec<Box<dyn Panel>> {
     };
     vec![
         hold("files", "Files", "F1", Side::Left),
-        hold("git", "Git", "F2", Side::Bottom),
-        hold("terminal", "Terminal", "F3", Side::Bottom),
+        Box::new(Terminal::new(Kind::Git)),
+        Box::new(Terminal::new(Kind::Terminal)),
         Box::<Problems>::default(),
-        hold("chat", "Chat", "F5", Side::Right),
+        Box::new(Terminal::new(Kind::Chat)),
     ]
 }

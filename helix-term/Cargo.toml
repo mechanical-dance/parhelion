@@ -88,6 +88,12 @@ serde = { version = "1.0", features = ["derive"] }
 
 dashmap = "6.2"
 
+# ph: the programs in the Git, Terminal and Chat panels
+alacritty_terminal = { version = "0.26", default-features = false }
+portable-pty = "0.9"
+# The emulator's widths, which count a whole grapheme; helix-core keeps the older ones
+unicode-width-of-clusters = { package = "unicode-width", version = "0.2" }
+
 parking_lot.workspace = true
 
 [target.'cfg(windows)'.dependencies]

@@ -1536,7 +1536,7 @@ fn compute_inlay_hints_for_view(
                     };
 
                     let width = label.width();
-                    let limit = limit.get().into();
+                    let limit: usize = limit.get().into(); // ph: the emulator adds a second type to compare with
                     if width > limit {
                         let mut floor_boundary = 0;
                         let mut acc = 0;
