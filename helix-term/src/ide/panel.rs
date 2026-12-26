@@ -12,6 +12,7 @@ use helix_view::{
 
 use super::{
     files::Files,
+    log::Log,
     menu::Item,
     paint::Paint,
     problems::Problems,
@@ -134,6 +135,7 @@ pub fn all() -> Vec<Box<dyn Panel>> {
     vec![
         Box::new(Files::default()),
         Box::new(Terminal::new(Kind::Git)),
+        Box::<Log>::default(),
         Box::new(Terminal::new(Kind::Terminal)),
         Box::<Problems>::default(),
         Box::new(Terminal::new(Kind::Chat)),

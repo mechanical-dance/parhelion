@@ -50,6 +50,9 @@ pub struct Job {
 pub struct Jobs {
     /// jobs that need to complete before we exit.
     pub wait_futures: FuturesUnordered<JobFuture>,
+    /// ph: jobs that only leaving ph waits for. Unlike those above they don't hold up `:w` or
+    /// closing a file, and their callbacks always run.
+    pub last_futures: FuturesUnordered<JobFuture>,
     pub callbacks: Receiver<Callback>,
     pub status_messages: Receiver<StatusMessage>,
 }
@@ -85,6 +88,7 @@ impl Jobs {
         let status_messages = helix_event::status::setup();
         Self {
             wait_futures: FuturesUnordered::new(),
+            last_futures: FuturesUnordered::new(), // ph:
             callbacks: rx,
             status_messages,
         }
@@ -138,6 +142,15 @@ impl Jobs {
                     Err(err) => helix_event::status::report(err).await,
                 }
             });
+        }
+    }
+
+    /// ph: wait for the jobs that ph itself waits for when it ends.
+    pub async fn finish_last(&mut self, editor: &mut Editor, compositor: &mut Compositor) {
+        while let Some(call) = self.last_futures.next().await {
+            if let Some(job) = self.handle_callback(editor, compositor, call) {
+                self.add(job);
+            }
         }
     }
 

@@ -51,6 +51,9 @@ const KEEP_FOCUS: &[&str] = &[
     "panel_edge_down",
     "theme_list",
     "command_palette",
+    "git-push",
+    "git-pull",
+    "log_panel",
 ];
 
 const DONE: Option<EventResult> = Some(EventResult::Consumed(None));
@@ -75,6 +78,7 @@ impl EditorView {
             }
             Event::IdleTimeout => {
                 self.frame.save();
+                super::git::keep(cx.editor);
                 self.frame.idle(cx);
                 None
             }
@@ -383,7 +387,9 @@ mod tests {
     #[test]
     fn commands_that_keep_focus_exist() {
         for name in KEEP_FOCUS {
-            assert!(name.parse::<MappableCommand>().is_ok(), "{name}");
+            let typed = format!(":{name}");
+            let found = [*name, typed.as_str()].map(|n| n.parse::<MappableCommand>());
+            assert!(found.iter().any(Result::is_ok), "{name}");
         }
     }
 }

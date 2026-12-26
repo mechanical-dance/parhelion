@@ -75,6 +75,10 @@ pub fn panel_edge_down(cx: &mut Context) {
     move_edge(cx, 0, 1);
 }
 
+pub fn log_panel(cx: &mut Context) {
+    toggle(cx, "log");
+}
+
 pub fn theme_list(cx: &mut Context) {
     cx.callback.push(Box::new(|compositor, cx| {
         compositor.replace_or_push(themes::ID, ThemeList::new(cx.editor));

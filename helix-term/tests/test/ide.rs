@@ -17,6 +17,7 @@ use tokio_stream::wrappers::UnboundedReceiverStream;
 
 use super::*;
 
+mod git;
 mod problems;
 mod terminal;
 
@@ -197,8 +198,7 @@ async fn panels_keep_keys_from_the_editor() -> anyhow::Result<()> {
     let before = ph.text();
     for (key, id, _) in PANELS {
         ph.keys(key).await;
-        // The last few are for parts that aren't built yet: nothing happens.
-        ph.keys("xdiabc<ret><C-w>v:q<ret><Cmd-k><S-F2>").await;
+        ph.keys("xdiabc<ret><C-w>v:q<ret>").await;
         assert_eq!(ph.focused(), Some(id));
         assert_eq!(ph.text(), before);
         assert_eq!(ph.editor().tree.views().count(), 1);
@@ -274,7 +274,12 @@ async fn the_bottom_keeps_its_height_in_each_project() -> anyhow::Result<()> {
         ph.keys("<F3>").await;
         ph
     };
-    let keys = [("<F2>", "git"), ("<F3>", "terminal"), ("<F4>", "problems")];
+    let keys = [
+        ("<F2>", "git"),
+        ("<S-F2>", "log"),
+        ("<F3>", "terminal"),
+        ("<F4>", "problems"),
+    ];
     let mut ph = open("/one/project", kept.path().into()).await;
     assert_eq!(height(&mut ph), 19, "38 percent");
     // At its first height, after the keys, after a drag, and at the least: by key and by click.
@@ -298,7 +303,7 @@ async fn the_bottom_keeps_its_height_in_each_project() -> anyhow::Result<()> {
             }
             assert_eq!((ph.focused(), height(&mut ph)), (Some(id), rows));
         }
-        for name in ["Terminal", "Git", "Problems"] {
+        for name in ["Terminal", "Git", "Log", "Problems"] {
             let y = ph.side(Side::Bottom).y;
             let row = ph.screen()[y as usize].clone();
             let x = row[..row.find(name).expect("its name")].chars().count();

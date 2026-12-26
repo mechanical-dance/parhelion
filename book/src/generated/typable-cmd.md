@@ -57,6 +57,11 @@
 | `:reload-all`, `:rla` | Discard changes and reload all documents from the source files. |
 | `:update`, `:u` | Write changes only if the file has been modified. |
 | `:lsp-workspace-command` | Open workspace command picker |
+| `:git-commit` | Write a commit: saving the buffer commits. |
+| `:git-push` | Push the branch, setting its upstream the first time. |
+| `:git-pull` | Pull the branch and read the open files again. |
+| `:git-pr` | Write a pull request: saving the buffer runs gh pr create. |
+| `:git-blame-line` | Show who last changed the line. |
 | `:toggle-git-ignored` | Hide or show what Git ignores in the file tree, until ph quits or reloads its config. |
 | `:scan-project` | List the problems of the whole project in the Problems panel, asking the running language servers. |
 | `:ignore-diagnostic` | Silence the diagnostic at the cursor with the language server's disable/ignore code action. |

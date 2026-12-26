@@ -479,6 +479,7 @@ impl MappableCommand {
         panel_edge_up, "Move the focused panel's edge up",
         panel_edge_down, "Move the focused panel's edge down",
         theme_list, "Open the theme list",
+        log_panel, "Open, focus or close the log panel",
         copy_path, "Copy the file's path to the clipboard",
         goto_line_start, "Goto line start",
         goto_line_end, "Goto line end",

@@ -203,6 +203,8 @@ impl Files {
 
         let current = helix_view::view!(editor).doc;
         let current = editor.document(current).and_then(|doc| doc.path());
+        // A commit or PR message lives inside the git directory: the tree stays where it is.
+        let current = current.filter(|path| !super::git::is_message(path));
         if current != self.current.as_deref() {
             self.current = current.map(Path::to_path_buf);
             match &self.current {
