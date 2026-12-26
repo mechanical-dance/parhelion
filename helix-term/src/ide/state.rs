@@ -114,6 +114,18 @@ impl Frame {
         };
     }
 
+    /// Start a project: with nothing remembered about it, the files show and have focus.
+    /// False when ph wasn't started for a project.
+    pub fn start_project(&mut self) -> bool {
+        let Some(project) = &self.memory.project else {
+            return false;
+        };
+        if project.now.is_none() {
+            self.toggle("files");
+        }
+        true
+    }
+
     /// Open the project's files again. True when there were any.
     pub fn reopen_files(&self, editor: &mut Editor) -> bool {
         let Some(project) = self.memory.project.as_ref().and_then(|p| p.now.as_ref()) else {

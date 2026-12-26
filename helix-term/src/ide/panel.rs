@@ -1,6 +1,8 @@
 //! The one panel type. A panel draws its inside and answers keys and clicks. Opening, focus,
 //! closing, resizing, title rows and remembering belong to the frame and are the same for all.
 
+use std::path::Path;
+
 use helix_core::Position;
 use helix_view::{
     graphics::{CursorKind, Rect},
@@ -8,8 +10,11 @@ use helix_view::{
     Editor,
 };
 
-use super::{menu::Item, paint::Paint, problems::Problems};
-use crate::{compositor::Context, key};
+use super::{files::Files, menu::Item, paint::Paint, problems::Problems};
+use crate::{
+    compositor::{Component, Context},
+    key,
+};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Side {
@@ -31,6 +36,9 @@ pub enum Reply {
     Editor,
     /// Open a context menu at this cell.
     Menu(u16, u16, Vec<Item>),
+    /// Put this over everything, such as a prompt. If it takes the editor somewhere, focus
+    /// goes there too.
+    Open(Box<dyn Component>),
 }
 
 pub trait Panel {
@@ -85,6 +93,13 @@ pub trait Panel {
     fn act(&mut self, _name: &'static str, _cx: &mut Context) -> Reply {
         Reply::Done
     }
+
+    /// The keys have been quiet for a moment: a good time for a panel on screen to look at the
+    /// outside world. Must not block.
+    fn idle(&mut self, _cx: &mut Context) {}
+
+    /// The project's folder, when it isn't to be found from the working directory.
+    fn set_root(&mut self, _root: &Path) {}
 }
 
 /// Holds a panel's place until its part is built.
@@ -131,7 +146,7 @@ pub fn all() -> Vec<Box<dyn Panel>> {
         })
     };
     vec![
-        hold("files", "Files", "F1", Side::Left),
+        Box::new(Files::default()),
         hold("git", "Git", "F2", Side::Bottom),
         hold("terminal", "Terminal", "F3", Side::Bottom),
         Box::<Problems>::default(),

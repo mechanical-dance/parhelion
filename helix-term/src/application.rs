@@ -250,9 +250,12 @@ impl Application {
 
         // ph:
         if let Some(view) = compositor.find::<ui::EditorView>() {
-            if whole_project && view.frame.reopen_files(&mut editor) && !bare {
-                // The folder's file picker isn't needed then.
-                compositor.pop();
+            if whole_project {
+                view.frame.reopen_files(&mut editor);
+                // The tree stands in for the folder's file picker.
+                if view.frame.start_project() && !bare {
+                    compositor.pop();
+                }
             }
         }
 

@@ -75,6 +75,7 @@ impl EditorView {
             }
             Event::IdleTimeout => {
                 self.frame.save();
+                self.frame.idle(cx);
                 None
             }
             _ => None,
@@ -113,16 +114,39 @@ impl EditorView {
             self.frame.leaving = place(cx.editor);
             return None;
         }
-        Some(self.answer(reply, side))
+        Some(self.answer(reply, side, cx.editor))
     }
 
-    fn answer(&mut self, reply: Reply, side: Side) -> EventResult {
+    /// A panel's own menu item, chosen from the context menu.
+    pub(super) fn panel_act(&mut self, name: &'static str, cx: &mut Context) -> EventResult {
+        let Some(side) = self.frame.focus() else {
+            return EventResult::Consumed(None);
+        };
+        let Some(panel) = self.frame.focused_panel() else {
+            return EventResult::Consumed(None);
+        };
+        let reply = panel.act(name, cx);
+        let result = self.answer(reply, side, cx.editor);
+        if self.frame.focus().is_none() {
+            self.focus_moved(cx);
+        }
+        helix_event::request_redraw();
+        result
+    }
+
+    fn answer(&mut self, reply: Reply, side: Side, editor: &Editor) -> EventResult {
         match reply {
             Reply::Done | Reply::Pass => {}
             Reply::Editor => self.frame.set_focus(None),
             Reply::Menu(x, y, items) => {
                 self.frame.set_focus(Some(side));
                 return ContextMenu::open(x, y, items);
+            }
+            Reply::Open(layer) => {
+                self.frame.leaving = place(editor);
+                return EventResult::Consumed(Some(Box::new(move |compositor, _| {
+                    compositor.push(layer);
+                })));
             }
         }
         EventResult::Consumed(None)
@@ -230,7 +254,7 @@ impl EditorView {
 
     fn panel_mouse(&mut self, side: Side, m: &MouseEvent, cx: &mut Context) -> EventResult {
         let reply = self.panel_reply(side, m, cx);
-        self.answer(reply, side)
+        self.answer(reply, side, cx.editor)
     }
 
     fn press(

@@ -9,6 +9,7 @@ pub mod commands;
 pub mod config;
 mod draw;
 mod events;
+pub mod files;
 mod frame;
 pub mod git_state;
 mod keymenu;
