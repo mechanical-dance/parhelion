@@ -223,6 +223,13 @@ You can also set one in `~/.config/parhelion/config.toml`:
 theme = "catppuccin_mocha"
 ```
 
+Quitting plays a short outro in the theme's colors. To turn it off:
+
+```toml
+[editor]
+outro = false
+```
+
 ## 7. Languages
 
 `make` installs language servers for the common languages. To see what

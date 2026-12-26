@@ -375,6 +375,8 @@ pub struct Config {
     pub auto_info: bool,
     pub file_picker: FilePickerConfig,
     pub file_tree: FileTreeConfig, // ph:
+    /// ph: Whether to play the outro when quitting. Defaults to true.
+    pub outro: bool,
     pub file_explorer: FileExplorerConfig,
     /// Configuration of the statusline elements
     pub statusline: StatusLineConfig,
@@ -1201,6 +1203,7 @@ impl Default for Config {
             auto_info: true,
             file_picker: FilePickerConfig::default(),
             file_tree: FileTreeConfig::default(), // ph:
+            outro: true,                          // ph:
             file_explorer: FileExplorerConfig::default(),
             statusline: StatusLineConfig::default(),
             cursor_shape: CursorShapeConfig::default(),

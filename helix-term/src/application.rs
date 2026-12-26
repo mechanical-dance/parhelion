@@ -1399,7 +1399,8 @@ impl Application {
         self.event_loop(input_stream).await;
 
         // ph: not when a signal ended it, because then the terminal is given back or gone
-        if self.editor.should_close() && !cfg!(feature = "integration") {
+        let outro = self.editor.config().outro && !cfg!(feature = "integration");
+        if outro && self.editor.should_close() {
             self.play_outro().await;
         }
 
