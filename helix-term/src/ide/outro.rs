@@ -10,7 +10,7 @@ use helix_view::graphics::Rect;
 
 use super::{look::Look, paint::*};
 
-pub const LENGTH: Duration = Duration::from_millis(250);
+pub const LENGTH: Duration = Duration::from_millis(300);
 /// How long one picture stays.
 pub const FRAME: Duration = Duration::from_millis(8);
 
