@@ -267,6 +267,8 @@ pub struct Picker<T: 'static + Send + Sync, D: 'static> {
     default_action: Action,
 
     pub truncate_start: bool,
+    /// ph: when the columns don't all fit, the second is not the one to be cut.
+    second_stays_whole: bool,
     /// Caches paths to documents
     preview_cache: HashMap<Arc<Path>, CachedPreview>,
     read_buffer: Vec<u8>,
@@ -390,6 +392,7 @@ impl<T: 'static + Send + Sync, D: 'static + Send + Sync> Picker<T, D> {
             prompt,
             query,
             truncate_start: true,
+            second_stays_whole: false,
             show_preview: true,
             callback_fn: Box::new(callback_fn),
             default_action: Action::Replace,
@@ -412,6 +415,12 @@ impl<T: 'static + Send + Sync, D: 'static + Send + Sync> Picker<T, D> {
             picker_version: self.version.clone(),
             _redraw: helix_event::RequestRedrawOnDrop,
         }
+    }
+
+    /// ph: show the second column whole, however long the texts in the first are.
+    pub fn second_stays_whole(mut self) -> Self {
+        self.second_stays_whole = true;
+        self
     }
 
     pub fn truncate_start(mut self, truncate_start: bool) -> Self {
@@ -832,11 +841,27 @@ impl<T: 'static + Send + Sync, D: 'static + Send + Sync> Picker<T, D> {
             }))
         });
 
+        let options: Vec<_> = options.collect();
+        // ph:
+        let mut widths = self.widths.clone();
+        if self.second_stays_whole {
+            let mut left = inner.width;
+            if let [Constraint::Length(first), Constraint::Length(second), ..] = &mut widths[..] {
+                *first = (*first).min(left.saturating_sub(*second + 1));
+            }
+            for width in &mut widths {
+                if let Constraint::Length(width) = width {
+                    *width = (*width).min(left);
+                    left = left.saturating_sub(*width + 1);
+                }
+            }
+        }
+
         let mut table = Table::new(options)
             .style(text_style)
             .highlight_style(selected)
             .column_spacing(1)
-            .widths(&self.widths);
+            .widths(&widths);
 
         // -- Header
         if self.columns.len() > 1 {

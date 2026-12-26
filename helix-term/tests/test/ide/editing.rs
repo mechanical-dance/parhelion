@@ -112,6 +112,14 @@ async fn find_action_shows_keys_and_runs_what_is_chosen() {
     assert_eq!(ph.text(), "ab\nab\n");
     assert!(!ph.shows("Code: Duplicate Line"), "the list is gone");
 
+    // Long descriptions in the list leave the keys whole.
+    ph.keys("<Cmd-A>git").await;
+    for (name, key) in [("Git: Push", "Cmd+Shift+K"), ("Git: Show Log", "Shift+F2")] {
+        let (_, y) = ph.find(name);
+        assert!(ph.screen()[y as usize].contains(key), "{name}");
+    }
+    ph.keys("<esc>").await;
+
     // While typing.
     ph.keys("i<Cmd-A>move line up<ret>X").await;
     assert_eq!(ph.editor().mode(), Mode::Insert);

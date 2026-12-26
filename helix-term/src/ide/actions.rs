@@ -170,7 +170,10 @@ impl FindAction {
         ];
         let picker = Picker::new(columns, 0, actions(keymaps), (), move |_, action, _| {
             *choose.borrow_mut() = Some(action.command.clone());
-        });
+        })
+        // A long description must not push out the key.
+        .second_stays_whole()
+        .truncate_start(false);
         Self {
             picker: Box::new(overlaid(picker)),
             chosen,
