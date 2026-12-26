@@ -8,7 +8,7 @@ rm -rf out
 mkdir -p out/media
 cp index.html style.css out/
 cp media/*.svg media/*.png media/*.webp out/media/
-"${MDBOOK:-mdbook}" build docs -d ../out/docs
+"${MDBOOK:-mdbook}" build docs -d "$PWD/out/docs"
 # The quickstart used to be here.
 cat >out/QUICKSTART.html <<'EOF'
 <!DOCTYPE html>

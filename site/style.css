@@ -32,12 +32,13 @@ p { margin: 0 0 14px; }
 .install { max-width: 720px; margin: 0 auto; padding: 48px 0; }
 pre { background: var(--float); border: 1px solid var(--line); border-radius: 10px; padding: 16px 20px; overflow-x: auto; }
 .feature { display: grid; grid-template-columns: 1fr 1.9fr; gap: 40px; align-items: center; padding: 40px 0; }
+.feature:nth-of-type(even) { grid-template-columns: 1.9fr 1fr; }
 .feature:nth-of-type(even) > div { order: 2; }
 .cards { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; padding: 40px 0 72px; }
 .cards > div { background: var(--float); border: 1px solid var(--line); border-radius: 10px; padding: 26px; }
 footer { border-top: 1px solid var(--line); color: var(--soft); padding-top: 24px; padding-bottom: 40px; font-size: .92rem; }
 @media (max-width: 800px) {
   .top { padding-top: 48px; }
-  .feature, .cards { grid-template-columns: 1fr; gap: 20px; }
+  .feature, .feature:nth-of-type(even), .cards { grid-template-columns: 1fr; gap: 20px; }
   .feature:nth-of-type(even) > div { order: 0; }
 }
