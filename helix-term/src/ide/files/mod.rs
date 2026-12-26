@@ -1,5 +1,5 @@
-//! F1: the project's files as a tree. A folder is read when it is opened; Git's state and later
-//! changes on disk are read in the background.
+//! F1: the project's files as a tree, everything that is on disk. A folder is read when it is
+//! opened; Git's state and later changes on disk are read in the background.
 
 mod read;
 
@@ -17,13 +17,13 @@ use std::{
 use helix_loader::workspace_trust::TrustQuery;
 use helix_lsp::lsp::DiagnosticSeverity;
 use helix_view::{
-    editor::{Action, FilePickerConfig},
+    editor::Action,
     graphics::Rect,
     input::{KeyEvent, MouseButton, MouseEvent, MouseEventKind},
     DocumentId, Editor,
 };
 
-use self::read::{Entry, Marks};
+use self::read::{Entry, Marks, VCS};
 use super::{
     menu::Item,
     paint::{text, width, Paint},
@@ -37,6 +37,8 @@ use crate::{
 
 /// How long a key waits for the disk before its answer is left to come on its own.
 const PATIENCE: Duration = Duration::from_millis(30);
+/// Reading the open folders may take this long and still be done at every pause.
+const QUICK: Duration = Duration::from_millis(50);
 /// While something else keeps the screen busy, the tree looks again this often.
 const STALE: Duration = Duration::from_secs(2);
 
@@ -59,6 +61,10 @@ struct Inbox {
     marks_again: bool,
     /// When Git's state was last read, and how long that took.
     marks_read: Option<(Instant, Duration)>,
+    /// The open folders are being read again, all of them.
+    rereading: bool,
+    /// When that last finished, and how long it took.
+    folders_read: Option<(Instant, Duration)>,
     /// Go to this row.
     reveal: Option<PathBuf>,
     /// A file or folder got another name.
@@ -69,6 +75,11 @@ struct Inbox {
 }
 
 type Shared = Arc<Mutex<Inbox>>;
+
+/// Whether something that took a while has rested for a good while longer.
+fn rested(read: Option<(Instant, Duration)>) -> bool {
+    read.is_none_or(|(at, took)| at.elapsed() >= took * 50)
+}
 
 /// A thread of our own, so quitting never waits for it, that can still ask for a redraw.
 fn spawn(work: impl FnOnce() + Send + 'static) {
@@ -115,10 +126,11 @@ pub struct Files {
     current: Option<PathBuf>,
     /// The row to select once its folders are read.
     seek: Option<PathBuf>,
-    /// The last row sought, shown even if the ignore rules hide it.
+    /// The last row sought, shown even if it is one of the ignored that are hidden.
     sought: Option<PathBuf>,
     marks: Arc<Marks>,
-    rules: FilePickerConfig,
+    /// Leave out what Git ignores.
+    hide_ignored: bool,
     trusted: bool,
     read_at: Option<Instant>,
     /// `n` was typed.
@@ -148,6 +160,10 @@ fn rows_of(dir: &Path, depth: u16, tree: &Files, forced: &[&PathBuf], out: &mut 
         }
     }
     for entry in entries.iter().cloned() {
+        if tree.hide_ignored && entry.ignored && !forced.iter().any(|p| p.starts_with(&entry.path))
+        {
+            continue;
+        }
         let inside = entry.dir && tree.open.contains(&entry.path);
         let path = inside.then(|| entry.path.clone());
         out.push(Row { entry, depth });
@@ -163,20 +179,20 @@ impl Files {
     /// Take up what changed: the project, the settings, what threads brought, the open file.
     fn sync(&mut self, editor: &mut Editor) {
         let cwd = helix_stdx::env::current_working_dir();
-        let rules = editor.config().file_picker.clone();
-        let moved_project = self.cwd != cwd || self.root.as_os_str().is_empty();
-        if moved_project || self.rules != rules {
-            if moved_project {
-                let root = self.fixed.clone();
-                self.root = root.unwrap_or_else(|| helix_loader::find_workspace().0);
-                self.cwd = cwd;
-                self.open.clear();
-                self.marks = Arc::default();
-                (self.current, self.seek, self.sought) = (None, None, None);
-                (self.selected, self.top) = (0, 0);
-                self.inbox = Shared::default();
-            }
-            self.rules = rules;
+        let hide_ignored = editor.config().file_tree.hide_git_ignored;
+        if self.hide_ignored != hide_ignored {
+            self.hide_ignored = hide_ignored;
+            (self.changed, self.follow) = (true, true);
+        }
+        if self.cwd != cwd || self.root.as_os_str().is_empty() {
+            let root = self.fixed.clone();
+            self.root = root.unwrap_or_else(|| helix_loader::find_workspace().0);
+            self.cwd = cwd;
+            self.open.clear();
+            self.marks = Arc::default();
+            (self.current, self.seek, self.sought) = (None, None, None);
+            (self.selected, self.top) = (0, 0);
+            self.inbox = Shared::default();
             self.folders.clear();
             self.changed = true;
             let trust = editor.workspace_trust.query(&self.root, TrustQuery::Git);
@@ -240,35 +256,61 @@ impl Files {
         self.folders.extend(fresh);
     }
 
-    /// Read the open folders and Git's state again. Git may be slow, so unless something was
-    /// `asked` or done it rests in between for a good while longer than it took.
+    /// Read the open folders and Git's state again. Git may be slow and a folder huge, so unless
+    /// something was `asked` or done they rest in between for a good while longer than they took.
     fn reread(&mut self, wait: Duration, asked: bool) {
-        let mut dirs: Vec<PathBuf> = self.open.iter().filter(|d| d.is_dir()).cloned().collect();
-        dirs.push(self.root.clone());
-        self.read(dirs, wait);
-        let read = self.inbox.lock().unwrap().marks_read;
-        if asked || read.is_none_or(|(at, took)| at.elapsed() >= took * 50) {
+        self.read_at = Some(Instant::now());
+        let mut inbox = self.inbox.lock().unwrap();
+        let quick = inbox.folders_read.is_none_or(|(_, took)| took <= QUICK);
+        let folders = asked || !inbox.rereading && (quick || rested(inbox.folders_read));
+        inbox.rereading |= folders;
+        let marks = asked || rested(inbox.marks_read);
+        drop(inbox);
+        if folders {
+            let mut dirs: Vec<PathBuf> = self.open.iter().cloned().collect();
+            dirs.push(self.root.clone());
+            self.read_folders(dirs, wait, true);
+        }
+        if marks {
             self.read_marks();
         }
-        self.read_at = Some(Instant::now());
     }
 
     fn read(&mut self, dirs: Vec<PathBuf>, wait: Duration) {
+        self.read_folders(dirs, wait, false);
+    }
+
+    fn read_folders(&mut self, dirs: Vec<PathBuf>, wait: Duration, all: bool) {
         let had: Vec<_> = dirs
             .into_iter()
             .map(|dir| (self.folders.get(&dir).cloned(), dir))
             .collect();
-        let (inbox, rules) = (self.inbox.clone(), self.rules.clone());
+        let inbox = self.inbox.clone();
         background(wait, move || {
+            let start = Instant::now();
+            let (had, mut listed): (Vec<_>, Vec<_>) = had
+                .into_iter()
+                .map(|(had, dir)| {
+                    let entries = read::folder(&dir);
+                    (had, (dir, entries))
+                })
+                .unzip();
+            read::mark_ignored(&mut listed);
             let new: Vec<_> = had
                 .into_iter()
-                .filter_map(|(had, dir)| {
-                    let entries = Arc::new(read::folder(&dir, &rules));
+                .zip(listed)
+                .filter_map(|(had, (dir, entries))| {
+                    let entries = Arc::new(entries);
                     (had.as_ref() != Some(&entries)).then_some((dir, entries))
                 })
                 .collect();
             let any = !new.is_empty();
-            inbox.lock().unwrap().folders.extend(new);
+            let mut inbox = inbox.lock().unwrap();
+            inbox.folders.extend(new);
+            if all {
+                inbox.rereading = false;
+                inbox.folders_read = Some((Instant::now(), start.elapsed()));
+            }
             any
         });
     }
@@ -397,12 +439,20 @@ impl Files {
             .rows
             .iter()
             .filter(|r| r.entry.dir && !self.open.contains(&r.entry.path))
+            // These can be huge and are rarely what was meant: they open one by one.
+            .filter(|r| !r.entry.ignored && !self.of_version_control(&r.entry.path))
             .map(|r| r.entry.path.clone())
             .collect();
         self.open.extend(dirs.iter().cloned());
         self.read(dirs, PATIENCE);
         self.follow = true;
         self.changed = true;
+    }
+
+    fn of_version_control(&self, path: &Path) -> bool {
+        let rest = path.strip_prefix(&self.root).unwrap_or(path);
+        rest.components()
+            .any(|part| VCS.iter().any(|name| part.as_os_str() == *name))
     }
 
     fn fold_all(&mut self) {
@@ -696,7 +746,10 @@ impl Files {
             _ => "\u{f15b}",
         };
         p.put(x, y, end, mark, text(look.faint, false));
-        p.put(x + 2, y, end, icon, text(look.soft, false));
+        // What Git ignores steps back a little, except where it is chosen.
+        let quiet = entry.ignored && !chosen;
+        let tint = if quiet { look.quiet_row() } else { look.soft };
+        p.put(x + 2, y, end, icon, text(tint, false));
 
         let letter = self.marks.get(&entry.path).filter(|_| !entry.dir);
         let error = !entry.dir && errors.contains(&entry.path);
@@ -708,6 +761,8 @@ impl Files {
         let here = self.current.as_ref() == Some(&entry.path);
         let style = if chosen && focused {
             text(look.text, true)
+        } else if quiet {
+            text(look.quiet_row(), here)
         } else {
             text(look.row(), here)
         };

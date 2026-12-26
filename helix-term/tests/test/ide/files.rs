@@ -141,11 +141,9 @@ async fn it_follows_the_open_file() -> anyhow::Result<()> {
     assert!(ph.shows("▾ \u{f07c} a"), "the folders above are open");
     ph.keys(&open(&root.join("top.rs"))).await;
     assert_eq!(ph.chosen(), "top.rs");
-    // Hidden by the rules, but it is the file in front of us.
     ph.keys(&open(&root.join(".env"))).await;
     assert_eq!(ph.chosen(), ".env");
     ph.keys(&open(&root.join("top.rs"))).await;
-    assert!(!ph.rows().iter().any(|r| r.contains(".env")));
     // Browsing doesn't move the tree back.
     ph.keys("<F1>g").await;
     assert_eq!(ph.chosen(), "a");
@@ -485,6 +483,208 @@ async fn git_letters_and_changes_from_outside() -> anyhow::Result<()> {
     fs::remove_file(root.join("fresh.rs"))?;
     ph.keys("R").await;
     assert_eq!(letter(&mut ph, "fresh.rs"), None);
+    Ok(())
+}
+
+/// A repository with ignored folders and files among the rest.
+async fn with_ignored() -> anyhow::Result<(Ph, PathBuf)> {
+    let mut ph = Ph::new(AppBuilder::new(), 120, 30).await;
+    let root = ph.project.path().canonicalize()?;
+    git(&root, &["init", "-q"]);
+    for folder in ["src/gen", "target/debug"] {
+        fs::create_dir_all(root.join(folder))?;
+    }
+    for file in [
+        "src/a.rs",
+        "src/gen/out.rs",
+        "target/debug/bin",
+        "debug.log",
+        ".env",
+    ] {
+        fs::write(root.join(file), "x\n")?;
+    }
+    fs::write(root.join(".gitignore"), "target/\ngen/\n*.log\n")?;
+    ph.keys("<F1>").await;
+    ph.wait_until("the tree", |ph| ph.rows().len() > 3).await;
+    Ok((ph, root))
+}
+
+impl Ph {
+    fn names(&mut self) -> Vec<String> {
+        let rows = self.rows();
+        let name = |row: &String| {
+            let name = row.split('·').nth(1).unwrap_or_default();
+            name.split_whitespace().next().unwrap_or_default().into()
+        };
+        rows.iter().map(name).collect()
+    }
+
+    async fn wait_for_names(&mut self, names: &[&str]) {
+        self.wait_until(&format!("{names:?}"), |ph| ph.names() == names)
+            .await;
+    }
+}
+
+const ALL: [&str; 6] = [".git", "src", "target", ".env", ".gitignore", "debug.log"];
+
+#[tokio::test(flavor = "multi_thread")]
+async fn everything_on_disk_shows() -> anyhow::Result<()> {
+    let (mut ph, root) = with_ignored().await?;
+    // Whatever the file picker is told.
+    ph.wait_for_names(&ALL).await;
+    // One level opens what is Git's business no more than what it ignores.
+    ph.keys("E").await;
+    ph.wait_for_names(&[
+        ".git",
+        "src",
+        "gen",
+        "a.rs",
+        "target",
+        ".env",
+        ".gitignore",
+        "debug.log",
+    ])
+    .await;
+    ph.keys("E").await;
+    assert_eq!(ph.names().len(), 8, "not into gen either");
+    // By hand they open like any other, and one level doesn't go further in.
+    let (x, y) = ph.find("target");
+    ph.click(LEFT, x, y).await;
+    ph.wait_until("what is in it", |ph| ph.shows("▸ \u{e613} debug"))
+        .await;
+    ph.keys("E").await;
+    assert!(!ph.shows(" bin"));
+    let (x, y) = ph.find(" .git ");
+    ph.click(LEFT, x + 1, y).await;
+    ph.wait_until("git's own", |ph| ph.shows("HEAD")).await;
+
+    // A file made somewhere else turns up, ignored or not.
+    fs::write(root.join("late.log"), "")?;
+    ph.keys("FR").await;
+    ph.wait_until("the new file", |ph| ph.shows("late.log"))
+        .await;
+    Ok(())
+}
+
+/// Reading many open folders over and over must not take the computer's time.
+#[tokio::test(flavor = "multi_thread")]
+async fn many_files_are_not_read_at_every_pause() -> anyhow::Result<()> {
+    let (mut ph, root) = project(&["big/0"]).await;
+    for i in 0..20_000 {
+        fs::write(root.join(format!("big/{i}")), "")?;
+    }
+    ph.keys("g<ret>").await;
+    ph.wait_until("the files", |ph| ph.rows().len() > 10).await;
+    // What was made by someone else still turns up, without a key for the tree.
+    fs::write(root.join("big/!first"), "")?;
+    ph.wait_until("the new one", |ph| ph.shows("!first")).await;
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn what_git_ignores_steps_back_a_little() -> anyhow::Result<()> {
+    let (mut ph, _) = with_ignored().await?;
+    ph.wait_for_names(&ALL).await;
+    fn ink(ph: &mut Ph, name: &str) -> helix_view::graphics::Style {
+        let (x, y) = ph.find(name);
+        ph.app.parts().1.buffer()[(x, y)].style()
+    }
+    let plain = ink(&mut ph, ".env").fg;
+    let quiet = ink(&mut ph, "target").fg;
+    assert_ne!(quiet, plain, "a folder");
+    assert_eq!(ink(&mut ph, "debug.log").fg, quiet, "a file");
+    // Selected, it looks like any other selected row, with focus and without.
+    for unfocus in [false, true] {
+        let mut looks = Vec::new();
+        for name in ["target", ".env"] {
+            let (x, y) = ph.find(name);
+            ph.keys("<Cmd-{><F1>g").await;
+            while ph.chosen() != name {
+                ph.keys("j").await;
+            }
+            if unfocus {
+                ph.frame().set_focus(None);
+                ph.keys("<F12>").await;
+            }
+            looks.push(ph.app.parts().1.buffer()[(x, y)].style());
+            ph.frame().set_focus(Some(Side::Left));
+            ph.keys("<F12>").await;
+        }
+        assert_eq!(looks[0], looks[1], "without focus: {unfocus}");
+    }
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_command_hides_what_git_ignores() -> anyhow::Result<()> {
+    let (mut ph, root) = with_ignored().await?;
+    ph.keys("<esc>:toggle-git-ignored<ret>").await;
+    ph.wait_for_names(&[".git", "src", ".env", ".gitignore"])
+        .await;
+    assert_eq!(ph.status(), "The file tree hides what Git ignores");
+    ph.keys("<F1>gj<ret>").await;
+    ph.wait_for_names(&[".git", "src", "a.rs", ".env", ".gitignore"])
+        .await;
+
+    // The file in front of us shows all the same, and only it.
+    ph.keys(&format!(
+        "<esc>:open {}<ret>",
+        root.join("target/debug/bin").display()
+    ))
+    .await;
+    ph.wait_for_names(&[
+        ".git",
+        "src",
+        "a.rs",
+        "target",
+        "debug",
+        "bin",
+        ".env",
+        ".gitignore",
+    ])
+    .await;
+
+    // From the tree too, and back.
+    ph.keys("<F1>:toggle-git-ignored<ret>").await;
+    ph.wait_until("all of it", |ph| ph.shows("debug.log") && ph.shows(" gen "))
+        .await;
+    assert_eq!(ph.focused(), Some("files"));
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_config_can_hide_what_git_ignores() -> anyhow::Result<()> {
+    let mut config = test_config();
+    config.editor.file_tree.hide_git_ignored = true;
+    config.editor.idle_timeout = Duration::from_millis(30);
+    let mut ph = Ph::new(AppBuilder::new(), 120, 30).await;
+    ph.app
+        .editor
+        .config_events
+        .0
+        .send(helix_view::editor::ConfigEvent::Update(Box::new(
+            config.editor,
+        )))?;
+    ph.keys("<F12>").await;
+    let root = ph.project.path().canonicalize()?;
+    git(&root, &["init", "-q"]);
+    fs::write(root.join(".gitignore"), "*.log\n")?;
+    fs::write(root.join("debug.log"), "")?;
+    ph.keys("<F1>").await;
+    ph.wait_for_names(&[".git", ".gitignore"]).await;
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn links_show_and_lead_where_they_lead() -> anyhow::Result<()> {
+    let (mut ph, root) = project(&["real/inside"]).await;
+    std::os::unix::fs::symlink("real", root.join("linked"))?;
+    std::os::unix::fs::symlink("nowhere", root.join("broken"))?;
+    ph.keys("R").await;
+    ph.wait_for_names(&["linked", "real", "broken"]).await;
+    ph.keys("g<ret>").await;
+    ph.wait_for_names(&["linked", "inside", "real", "broken"])
+        .await;
     Ok(())
 }
 

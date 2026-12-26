@@ -196,18 +196,14 @@ async fn resizing_the_panel_resizes_the_program() -> anyhow::Result<()> {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn the_git_panel_is_tall_enough_for_lazygit() -> anyhow::Result<()> {
+async fn the_bottom_is_tall_enough_for_lazygit_whatever_it_shows() -> anyhow::Result<()> {
     let mut ph = Ph::new(AppBuilder::new(), 120, 40).await;
     ph.keys("<F3>").await;
-    let shell = ph.side(Side::Bottom).height;
+    assert_eq!(ph.side(Side::Bottom).height, 15, "38 percent");
+    ph.keys(&"<C-S-down>".repeat(12)).await;
+    assert_eq!(ph.side(Side::Bottom).height, 10, "no lower");
     ph.keys("<F2>").await;
     assert_eq!(ph.side(Side::Bottom).height, 10);
-    ph.keys("<F3>").await;
-    assert_eq!(
-        ph.side(Side::Bottom).height,
-        shell,
-        "the others keep their size"
-    );
     Ok(())
 }
 

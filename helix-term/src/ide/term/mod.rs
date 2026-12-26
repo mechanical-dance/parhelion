@@ -203,14 +203,6 @@ impl Panel for Terminal {
         }
     }
 
-    fn least_height(&self) -> u16 {
-        match self.kind {
-            // lazygit draws nothing but a complaint in less than nine rows.
-            Kind::Git => 10,
-            _ => 0,
-        }
-    }
-
     fn changes_files(&self) -> bool {
         true
     }

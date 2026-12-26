@@ -6,6 +6,7 @@
 - [`[editor.lsp]` Section](#editorlsp-section)
 - [`[editor.cursor-shape]` Section](#editorcursor-shape-section)
 - [`[editor.file-picker]` Section](#editorfile-picker-section)
+- [`[editor.file-tree]` Section](#editorfile-tree-section)
 - [`[editor.file-explorer]` Section](#editorfile-explorer-section)
 - [`[editor.buffer-picker]` Section](#editorbuffer-picker-section)
 - [`[editor.auto-pairs]` Section](#editorauto-pairs-section)
@@ -239,6 +240,15 @@ Example:
 !.gitignore
 !.gitattributes
 ```
+
+### `[editor.file-tree]` Section
+
+The file tree (<kbd>F1</kbd>) shows everything that is on disk, dotfiles and what Git ignores
+included. The settings of the file picker don't change it.
+
+| Key | Description | Default |
+| --- | ----------- | ------- |
+| `hide-git-ignored` | Leave out what Git ignores. `:toggle-git-ignored` switches it while ph runs. | `false` |
 
 ### `[editor.file-explorer]` Section
 

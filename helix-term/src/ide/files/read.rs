@@ -1,26 +1,32 @@
-//! What the tree reads from outside: a folder's entries, under the file picker's ignore rules, and
-//! Git's state. Everything here may be slow, so it runs on a thread of its own.
+//! What the tree reads from outside: a folder's entries as they are on disk, which of them Git
+//! ignores, and Git's state. Everything here may be slow, so it runs on a thread of its own.
 
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
+    ffi::OsStr,
+    fs,
+    io::Write,
     path::{Path, PathBuf},
+    process::Stdio,
+    thread,
 };
 
-use helix_view::editor::FilePickerConfig;
-
-use crate::ide::git_state::{git, has_own_filters};
+use crate::ide::git_state::{git, git_command, has_own_filters};
 
 #[derive(Clone, PartialEq, Debug)]
 pub struct Entry {
     pub name: String,
     pub path: PathBuf,
     pub dir: bool,
+    /// Git ignores it.
+    pub ignored: bool,
 }
 
 /// Git's letter for every changed file.
 pub type Marks = HashMap<PathBuf, char>;
 
-const VCS: [&str; 5] = [".git", ".pijul", ".jj", ".hg", ".svn"];
+/// Where version control keeps its own files.
+pub const VCS: [&str; 5] = [".git", ".pijul", ".jj", ".hg", ".svn"];
 
 impl Entry {
     pub fn new(path: PathBuf) -> Self {
@@ -34,6 +40,7 @@ impl Entry {
             name: name.to_string_lossy().into_owned(),
             dir,
             path,
+            ignored: false,
         }
     }
 }
@@ -43,35 +50,103 @@ pub fn order(entries: &mut [Entry]) {
     entries.sort_by_cached_key(|e| (!e.dir, e.name.to_lowercase(), e.name.clone()));
 }
 
-/// The entries of one folder that the file picker would not leave out.
-pub fn folder(dir: &Path, config: &FilePickerConfig) -> Vec<Entry> {
-    let walk = ignore::WalkBuilder::new(dir)
-        .hidden(config.hidden)
-        .parents(config.parents)
-        .ignore(config.ignore)
-        .follow_links(config.follow_symlinks)
-        .git_ignore(config.git_ignore)
-        .git_global(config.git_global)
-        .git_exclude(config.git_exclude)
-        .add_custom_ignore_filename(helix_loader::config_dir().join("ignore"))
-        .add_custom_ignore_filename(".helix/ignore")
-        .max_depth(Some(1))
-        .filter_entry(|e| !VCS.iter().any(|name| e.file_name() == *name))
-        .build();
-    let mut entries: Vec<_> = walk
+/// Everything in one folder.
+pub fn folder(dir: &Path) -> Vec<Entry> {
+    let Ok(all) = fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut entries: Vec<_> = all
         .filter_map(Result::ok)
-        .filter(|e| e.depth() > 0)
         .map(|e| match e.file_type() {
-            // The walk already knows, except where a link leads.
-            Some(kind) if !kind.is_symlink() => {
-                let dir = kind.is_dir();
-                Entry::known(e.into_path(), dir)
-            }
-            _ => Entry::new(e.into_path()),
+            // The listing already knows, except where a link leads.
+            Ok(kind) if !kind.is_symlink() => Entry::known(e.path(), kind.is_dir()),
+            _ => Entry::new(e.path()),
         })
         .collect();
     order(&mut entries);
     entries
+}
+
+/// The repository whose rules apply in `dir`. None inside a `.git`, and beyond a link, which Git
+/// doesn't follow.
+fn repository(dir: &Path) -> Option<&Path> {
+    if dir.components().any(|c| c.as_os_str() == ".git") {
+        return None;
+    }
+    let top = dir
+        .ancestors()
+        .find(|a| a.join(".git").symlink_metadata().is_ok())?;
+    let below = dir.ancestors().take_while(|a| *a != top);
+    (!below.into_iter().any(Path::is_symlink)).then_some(top)
+}
+
+/// Mark what Git ignores in these listings. A folder that is ignored as a whole is not asked
+/// about file by file, so a big one stays cheap.
+pub fn mark_ignored(listings: &mut [(PathBuf, Vec<Entry>)]) {
+    let mut repositories: HashMap<PathBuf, Vec<usize>> = HashMap::new();
+    for (i, (dir, _)) in listings.iter().enumerate() {
+        if let Some(top) = repository(dir) {
+            repositories.entry(top.to_path_buf()).or_default().push(i);
+        }
+    }
+    for (top, at) in repositories {
+        let dirs = at.iter().map(|&i| listings[i].0.as_path());
+        let whole = ignored(&top, dirs.filter(|dir| *dir != top));
+        let asked = at
+            .iter()
+            .filter(|&&i| !whole.contains(&listings[i].0))
+            .flat_map(|&i| &listings[i].1)
+            .filter(|e| e.name != ".git")
+            .map(|e| e.path.as_path());
+        let one_by_one = ignored(&top, asked);
+        for i in at {
+            let (dir, entries) = &mut listings[i];
+            let all = whole.contains(dir);
+            for e in entries {
+                e.ignored = all || one_by_one.contains(&e.path);
+            }
+        }
+    }
+}
+
+/// Which of these paths, all inside the repository at `top`, Git ignores. A file that is tracked
+/// is not ignored, whatever the rules say.
+fn ignored<'a>(top: &Path, paths: impl Iterator<Item = &'a Path>) -> HashSet<PathBuf> {
+    let mut asked = Vec::new();
+    for path in paths {
+        let Ok(rest) = path.strip_prefix(top) else {
+            continue;
+        };
+        // `./` keeps a name that starts with `:` from meaning something.
+        asked.extend_from_slice(b"./");
+        asked.extend_from_slice(rest.as_os_str().as_encoded_bytes());
+        asked.push(0);
+    }
+    if asked.is_empty() {
+        return HashSet::new();
+    }
+    let child = git_command(top)
+        .args(["check-ignore", "-z", "--stdin"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn();
+    let Ok(mut child) = child else {
+        return HashSet::new();
+    };
+    let mut input = child.stdin.take().expect("stdin is piped");
+    // Written from the side, as Git answers while it is still being asked.
+    let writer = thread::spawn(move || input.write_all(&asked));
+    let out = child.wait_with_output();
+    let _ = writer.join();
+    let Ok(out) = out else {
+        return HashSet::new();
+    };
+    out.stdout
+        .split(|&b| b == 0)
+        .filter_map(|path| path.strip_prefix(b"./"))
+        // SAFETY: these are bytes we passed in from an `OsStr`.
+        .map(|path| top.join(unsafe { OsStr::from_encoded_bytes_unchecked(path) }))
+        .collect()
 }
 
 /// The changed files under `root`. Empty outside a repository. A repository that isn't trusted
@@ -151,29 +226,24 @@ mod tests {
     }
 
     #[test]
-    fn a_folder_is_read_like_the_file_picker_reads_it() {
+    fn a_folder_is_read_as_it_is_on_disk() {
         let dir = tempfile::tempdir().unwrap();
         let at = |name: &str| dir.path().join(name);
         for folder in [".git", "src", "Zed", "target"] {
             fs::create_dir(at(folder)).unwrap();
         }
-        for file in ["b.rs", "A.md", ".env", "pack.zip", "target/x", "debug.log"] {
+        for file in ["b.rs", "A.md", ".env", ".gitignore"] {
             fs::write(at(file), "").unwrap();
         }
-        fs::write(at(".gitignore"), "target/\n*.log\n").unwrap();
-        let names = |config: &FilePickerConfig| -> Vec<String> {
-            folder(dir.path(), config)
-                .into_iter()
-                .map(|e| e.name)
-                .collect()
-        };
-        let mut config = FilePickerConfig::default();
-        assert_eq!(names(&config), ["src", "Zed", "A.md", "b.rs", "pack.zip"]);
-        config.hidden = false;
-        config.git_ignore = false;
+        std::os::unix::fs::symlink("nowhere", at("broken")).unwrap();
+        std::os::unix::fs::symlink("src", at("linked")).unwrap();
+        let listed = folder(dir.path());
+        let names: Vec<_> = listed.iter().map(|e| e.name.as_str()).collect();
         assert_eq!(
-            names(&config),
+            names,
             [
+                ".git",
+                "linked",
                 "src",
                 "target",
                 "Zed",
@@ -181,9 +251,56 @@ mod tests {
                 ".gitignore",
                 "A.md",
                 "b.rs",
-                "debug.log",
-                "pack.zip"
+                "broken"
             ]
+        );
+    }
+
+    #[test]
+    fn what_git_ignores_is_marked() {
+        let dir = tempfile::tempdir().unwrap();
+        let top = dir.path().canonicalize().unwrap();
+        run(&top, &["init", "-q"]);
+        for folder in ["target/deep", "src", "kept"] {
+            fs::create_dir_all(top.join(folder)).unwrap();
+        }
+        for file in [
+            "target/deep/x",
+            "src/a.log",
+            "src/a.rs",
+            "kept/forced.log",
+            ":(odd).log",
+        ] {
+            fs::write(top.join(file), "").unwrap();
+        }
+        fs::write(top.join(".gitignore"), "target/\n*.log\nkept/\n").unwrap();
+        run(&top, &["add", "-f", "kept/forced.log"]);
+        std::os::unix::fs::symlink("src", top.join("linked")).unwrap();
+
+        let dirs = ["", "src", "target", "target/deep", "kept", "linked", ".git"];
+        let mut listings: Vec<_> = dirs
+            .iter()
+            .map(|d| top.join(d))
+            .map(|d| (d.clone(), folder(&d)))
+            .collect();
+        mark_ignored(&mut listings);
+        let mut got: Vec<_> = listings
+            .iter()
+            .flat_map(|(_, all)| all)
+            .filter(|e| e.ignored)
+            .map(|e| e.path.strip_prefix(&top).unwrap().to_str().unwrap())
+            .collect();
+        got.sort();
+        assert_eq!(
+            got,
+            [
+                ":(odd).log",
+                "src/a.log",
+                "target",
+                "target/deep",
+                "target/deep/x"
+            ],
+            "a tracked file and its folder are not ignored"
         );
     }
 

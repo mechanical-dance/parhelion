@@ -34,7 +34,8 @@ impl Side {
 /// What a panel made of a key or a click.
 pub enum Reply {
     Done,
-    /// Not mine. Space then opens the space menu; any other key does nothing.
+    /// Not mine. Space then opens the space menu and `:` the command line; any other key does
+    /// nothing.
     Pass,
     /// Put the focus back in the editor.
     Editor,
@@ -62,12 +63,6 @@ pub trait Panel {
     /// The key in its title row that opens it.
     fn key(&self) -> &'static str;
     fn side(&self) -> Side;
-
-    /// The fewest rows a bottom panel can work in, its title row included. It is shown that tall
-    /// even when its side is set smaller, screen permitting.
-    fn least_height(&self) -> u16 {
-        0
-    }
 
     /// A quiet word after the name, such as a count.
     fn note(&self) -> Option<String> {

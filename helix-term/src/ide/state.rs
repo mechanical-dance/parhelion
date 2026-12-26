@@ -1,6 +1,6 @@
-//! What ph remembers: the theme and panel sizes everywhere, and each project's open panels and
-//! files. `ph` or `ph <folder>` brings a project back; `ph <file>` only opens that file and
-//! leaves the project's memory alone, so using ph to write a commit message can't replace it.
+//! What ph remembers: the theme and the side panels' widths everywhere, and each project's open
+//! panels, files and bottom panel height. `ph` or `ph <folder>` brings a project back; `ph <file>`
+//! only opens that file and leaves the project's memory alone, so using ph to write a commit message can't replace it.
 
 use std::{
     fs, io,
@@ -20,6 +20,8 @@ pub struct Project {
     panels: Vec<String>,
     /// The file in the focused split.
     current: usize,
+    /// How tall the bottom panel was left here, whatever it showed.
+    bottom_height: Option<u16>,
     files: Vec<File>,
 }
 
@@ -31,11 +33,12 @@ struct File {
     column: usize,
 }
 
-#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+/// The bottom's height was here too, once: it is each project's own now.
+#[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
 struct Sizes {
-    left: u16,
-    right: u16,
-    bottom: u16,
+    left: Option<u16>,
+    right: Option<u16>,
 }
 
 /// Something kept in a file, written only when it changed.
@@ -95,13 +98,15 @@ impl Frame {
     pub fn remember_in(&mut self, dir: PathBuf, project: Option<&Path>) {
         let sizes = Kept::<Sizes>::read(dir.join("panel-sizes.toml"));
         if let Some(s) = &sizes.now {
-            self.set_sizes([s.left, s.right, s.bottom]);
+            self.set_sizes([s.left, s.right, None]);
         }
         let project = project.map(|path| {
             let name = path.to_string_lossy().replace(['/', '\\', ':'], "%");
             let kept = Kept::<Project>::read(dir.join("projects").join(name + ".toml"));
             if let Some(p) = &kept.now {
                 self.reopen(&p.panels);
+                let [left, right, _] = self.sizes();
+                self.set_sizes([left, right, p.bottom_height]);
             }
             kept
         });
@@ -171,15 +176,11 @@ impl Frame {
                 self.memory.theme = Some(name.into());
             }
         }
-        let [left, right, bottom] = self.sizes();
+        let [left, right, bottom_height] = self.sizes();
+        let sizes = Sizes { left, right };
         let panels = self.open_ids();
         if let Some(kept) = &mut self.memory.sizes {
-            let now = Sizes {
-                left,
-                right,
-                bottom,
-            };
-            kept.now = Some(now);
+            kept.now = Some(sizes);
         }
         let Some(kept) = &mut self.memory.project else {
             return;
@@ -190,6 +191,7 @@ impl Frame {
             .map(|v| (v.id, v.doc));
         let mut now = Project {
             panels,
+            bottom_height,
             ..Default::default()
         };
         for doc in editor.documents() {
@@ -269,37 +271,71 @@ impl Drop for Flag {
 mod tests {
     use super::*;
 
+    /// What `note` does, without an editor.
+    fn noted(f: &mut Frame) {
+        let [left, right, bottom_height] = f.sizes();
+        let sizes = Sizes { left, right };
+        let project = Project {
+            panels: f.open_ids(),
+            bottom_height,
+            ..Default::default()
+        };
+        f.memory.sizes.as_mut().unwrap().now = Some(sizes);
+        if let Some(kept) = &mut f.memory.project {
+            kept.now = Some(project);
+        }
+    }
+
     #[test]
     fn panels_and_sizes_come_back() {
         let dir = tempfile::tempdir().unwrap();
         let here = Path::new("/some/project");
-        let mut f = Frame::default();
-        f.remember_in(dir.path().into(), Some(here));
-        f.reopen(&["files".into(), "terminal".into()]);
-        f.set_sizes([31, 52, 13]);
-        // What `note` does, without an editor.
-        f.memory.sizes.as_mut().unwrap().now = Some(Sizes {
-            left: 31,
-            right: 52,
-            bottom: 13,
-        });
-        f.memory.project.as_mut().unwrap().now = Some(Project {
-            panels: f.open_ids(),
-            ..Default::default()
-        });
-        drop(f);
-
-        let mut f = Frame::default();
-        f.remember_in(dir.path().into(), Some(here));
-        assert_eq!(f.sizes(), [31, 52, 13]);
-        assert_eq!(f.open_ids(), ["files", "terminal"]);
-        // Another project has the same sizes and its own panels; a single file has none.
-        for project in [Some(Path::new("/another")), None] {
+        let open = |project: Option<&Path>| {
             let mut f = Frame::default();
             f.remember_in(dir.path().into(), project);
-            assert_eq!(f.sizes(), [31, 52, 13]);
+            f
+        };
+        let mut f = open(Some(here));
+        f.reopen(&["files".into(), "terminal".into()]);
+        f.set_sizes([Some(31), Some(52), Some(13)]);
+        noted(&mut f);
+        drop(f);
+
+        let f = open(Some(here));
+        assert_eq!(f.sizes(), [Some(31), Some(52), Some(13)]);
+        assert_eq!(f.open_ids(), ["files", "terminal"]);
+        // Another project has the same widths, its own panels and no height yet; a single file
+        // has no panels.
+        for project in [Some(Path::new("/another")), None] {
+            let f = open(project);
+            assert_eq!(f.sizes(), [Some(31), Some(52), None]);
             assert!(f.open_ids().is_empty());
         }
+        // Each project keeps its own.
+        let mut f = open(Some(Path::new("/another")));
+        f.set_sizes([Some(31), Some(52), Some(20)]);
+        noted(&mut f);
+        drop(f);
+        assert_eq!(open(Some(Path::new("/another"))).sizes()[2], Some(20));
+        assert_eq!(open(Some(here)).sizes()[2], Some(13));
+    }
+
+    #[test]
+    fn files_from_before_still_load() {
+        let dir = tempfile::tempdir().unwrap();
+        let sizes = dir.path().join("panel-sizes.toml");
+        let project = dir.path().join("projects").join("%some%project.toml");
+        fs::write(sizes, "left = 30\nright = 50\nbottom = 12\n").unwrap();
+        let old = "panels = [\"files\", \"git\"]\ncurrent = 0\n\n\
+                   [[files]]\npath = \"/some/project/a\"\nline = 3\ncolumn = 1\n";
+        write(&project, old).unwrap();
+        let mut f = Frame::default();
+        f.remember_in(dir.path().into(), Some(Path::new("/some/project")));
+        // The one height all projects shared is let go: the bottom opens as if for the first time.
+        assert_eq!(f.sizes(), [Some(30), Some(50), None]);
+        assert_eq!(f.open_ids(), ["files", "git"]);
+        let kept = f.memory.project.as_ref().unwrap().now.as_ref().unwrap();
+        assert_eq!((kept.files.len(), kept.files[0].line), (1, 3));
     }
 
     #[test]
@@ -334,6 +370,6 @@ mod tests {
         fs::write(dir.path().join("panel-sizes.toml"), "left = nonsense").unwrap();
         let mut f = Frame::default();
         f.remember_in(dir.path().into(), None);
-        assert_eq!(f.sizes(), Frame::default().sizes());
+        assert_eq!(f.sizes(), [None; 3]);
     }
 }
