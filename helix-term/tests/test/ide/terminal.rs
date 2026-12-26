@@ -320,3 +320,312 @@ async fn the_chat_can_see_and_change_the_editor() -> anyhow::Result<()> {
     assert!(ok && problems == "no problems", "{problems}");
     Ok(())
 }
+
+// ---------------------------------------------------------------- several terminals
+
+/// Every shell says its process id, then repeats what it is typed.
+const SHELLS: &str = "echo pid=$$.; exec cat";
+
+impl Ph {
+    /// The title row of the bottom panel.
+    fn bottom_title(&mut self) -> String {
+        let y = self.side(Side::Bottom).y;
+        self.screen()[y as usize].clone()
+    }
+
+    /// The names of the terminals in it.
+    fn tabs(&mut self) -> String {
+        let title = self.bottom_title();
+        let tabs = title.split_once('│').map_or("", |(_, tabs)| tabs);
+        tabs.split_whitespace().collect::<Vec<_>>().join(" ")
+    }
+
+    /// The name of the terminal that is marked: it is bold.
+    fn marked(&mut self) -> String {
+        let y = self.side(Side::Bottom).y;
+        let buffer = self.app.parts().1.buffer();
+        let from = (0..buffer.area.width).find(|&x| buffer[(x, y)].symbol.as_str() == "│");
+        let bold = helix_view::graphics::Modifier::BOLD;
+        let cells = (from.expect("there are tabs")..buffer.area.width).map(|x| &buffer[(x, y)]);
+        let name: String = cells
+            .filter(|c| c.modifier.contains(bold))
+            .map(|c| c.symbol.as_str())
+            .collect();
+        name.trim().to_string()
+    }
+
+    /// Type a command in the editor.
+    async fn command(&mut self, line: &str) {
+        if self.focused().is_some() {
+            self.keys("<Cmd-{>").await;
+        }
+        while self.focused().is_some() {
+            self.keys("<Cmd-{>").await;
+        }
+        self.keys(&format!(":{line}<ret>")).await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn several_terminals_take_turns() -> anyhow::Result<()> {
+    let mut ph = with_program(Which::Terminal, SHELLS).await;
+    ph.keys("<F3>").await;
+    wait_for(&mut ph, "pid=").await;
+    let height = ph.side(Side::Bottom).height;
+    let alone = ph.bottom_title();
+    assert!(!alone.contains('│'), "one terminal has no name: {alone}");
+
+    ph.command("term cat").await;
+    assert_eq!(ph.focused(), Some("terminal"), "a new one is focused");
+    assert!(ph.tabs().ends_with(" cat"), "{}", ph.bottom_title());
+    assert_eq!(ph.marked(), "cat");
+    ph.keys("in the second<ret>").await;
+    wait_for(&mut ph, "in the second").await;
+    assert!(!ph.shows("pid="), "one at a time");
+
+    ph.command("term cat").await;
+    assert_eq!(ph.marked(), "cat 2");
+    assert_eq!(ph.side(Side::Bottom).height, height, "the same height");
+
+    // Round in both directions.
+    ph.command("term-next").await;
+    wait_for(&mut ph, "pid=").await;
+    let first = ph.marked();
+    ph.command("term-next").await;
+    assert_eq!(ph.marked(), "cat");
+    assert!(ph.shows("in the second"), "it ran on");
+    ph.command("term-previous").await;
+    assert_eq!(ph.marked(), first);
+    ph.command("term-previous").await;
+    assert_eq!(ph.marked(), "cat 2");
+
+    // A click on a name switches and focuses.
+    ph.keys("<Cmd-{>").await;
+    let y = ph.side(Side::Bottom).y;
+    let row = ph.bottom_title();
+    let x = row[..row.find(" cat ").unwrap()].chars().count() as u16 + 1;
+    ph.click(LEFT, x, y).await;
+    assert_eq!(ph.marked(), "cat");
+    assert_eq!(ph.focused(), Some("terminal"));
+
+    // F3 closes and opens as ever, and shows the one used last.
+    ph.keys("<F3>").await;
+    assert!(!ph.shows("in the second"));
+    ph.keys("<F3>").await;
+    assert_eq!(ph.marked(), "cat");
+    // Another panel's title row is as it was.
+    ph.keys("<F2>").await;
+    assert!(!ph.bottom_title().contains('│'), "{}", ph.bottom_title());
+    assert_eq!(ph.side(Side::Bottom).height, height);
+    ph.keys("<F3>").await;
+
+    // Closing shows the next one, and the focus stays where it was.
+    ph.keys("<Cmd-{>").await;
+    ph.command("term-close").await;
+    assert_eq!(ph.marked(), "cat 2");
+    assert_eq!(ph.focused(), None);
+    ph.command("term-close").await;
+    assert_eq!(ph.bottom_title(), alone, "one again");
+    wait_for(&mut ph, "pid=").await;
+    ph.command("term-close").await;
+    assert!(
+        ph.frame().open_ids().is_empty(),
+        "and the panel with the last"
+    );
+    ph.command("term-close").await;
+    assert!(ph.shows("No terminal is open"));
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_ended_terminal_gives_way_to_the_next() -> anyhow::Result<()> {
+    let mut ph = with_program(Which::Terminal, "echo pid=$$.; read line").await;
+    ph.keys("<F3>").await;
+    wait_for(&mut ph, "pid=").await;
+    ph.command("term-new").await;
+    ph.command("term-new").await;
+    wait_for(&mut ph, "pid=").await;
+    assert!(ph.tabs().split(' ').count() >= 3, "{}", ph.bottom_title());
+    let third = ph.marked();
+
+    // Its program ends: the one before it shows, being the last.
+    ph.keys("<ret>").await;
+    wait_until(&mut ph, "it to go", |ph| {
+        !ph.bottom_title().contains(&third)
+    })
+    .await;
+    assert_eq!(ph.focused(), Some("terminal"));
+    ph.keys("<ret>").await;
+    wait_until(&mut ph, "one to be left", |ph| {
+        !ph.bottom_title().contains('│')
+    })
+    .await;
+    ph.keys("<ret>").await;
+    wait_until(&mut ph, "the panel to close", |ph| !ph.shows("F3 Terminal")).await;
+    assert_eq!(ph.focused(), None);
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn what_a_command_said_stays_until_it_is_dismissed() -> anyhow::Result<()> {
+    let mut ph = Ph::new(AppBuilder::new(), 120, 40).await;
+    ph.command("term echo out; echo err <gt>&2").await;
+    wait_for(&mut ph, "[exit 0 · enter closes]").await;
+    assert!(ph.shows("out") && ph.shows("err"));
+    assert!(ph.shows("enter close"), "the bottom line says so");
+    ph.keys("x<F3><F3>").await;
+    assert!(ph.shows("out"), "typing and hiding leave it");
+    // Space and `:` are the editor's here.
+    ph.keys(":term-next<ret>").await;
+    assert!(ph.shows("out"));
+    assert_eq!(ph.focused(), Some("terminal"));
+    ph.keys("<ret>").await;
+    wait_until(&mut ph, "the panel to close", |ph| !ph.shows("F3 Terminal")).await;
+
+    ph.command("term exit 3").await;
+    wait_for(&mut ph, "[exit 3 · enter closes]").await;
+    ph.command("term /no/such/program").await;
+    wait_for(&mut ph, "[exit 127 · enter closes]").await;
+    assert!(ph.shows("/no/such/program"));
+    ph.command("term-close").await;
+    ph.command("term-close").await;
+
+    // Nothing to read, and nothing went wrong: it is gone, like a shell that ends.
+    ph.command("term true").await;
+    wait_until(&mut ph, "it to go", |ph| !ph.shows("F3 Terminal")).await;
+    // As after a full-screen program.
+    let full = "term printf '\\033[?1049hfull'; sleep 0.2; printf '\\033[?1049l'";
+    ph.command(full).await;
+    wait_until(&mut ph, "it to go", |ph| !ph.shows("F3 Terminal")).await;
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_long_answer_can_be_scrolled() -> anyhow::Result<()> {
+    let mut ph = Ph::new(AppBuilder::new(), 120, 40).await;
+    ph.command("term i=0; while [ $i -ne 100 ]; do echo line$i.; i=$((i+1)); done")
+        .await;
+    wait_for(&mut ph, "[exit 0").await;
+    assert!(ph.shows("line99."), "all of it arrived");
+    ph.keys("<pageup>").await;
+    assert!(ph.shows("↑") && !ph.shows("line99."));
+    ph.keys("<pagedown>").await;
+    assert!(ph.shows("line99."));
+    let r = ph.side(Side::Bottom);
+    ph.mouse(Kind::ScrollUp, r.x + 4, r.y + 2).await;
+    assert!(ph.shows("↑3"));
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn many_terminals_fit_the_title_row() -> anyhow::Result<()> {
+    let mut ph = with_program(Which::Terminal, SHELLS).await;
+    for i in 0..15 {
+        ph.command(&format!("term cat -u{}", " -u".repeat(i))).await;
+    }
+    assert_eq!(ph.marked(), "cat 15");
+    let title = ph.bottom_title();
+    assert!(title.contains('‹') && !title.contains('›'), "{title}");
+    assert!(title.contains("F4 Problems"), "{title}");
+
+    // The count at the end goes to the first one left out.
+    let y = ph.side(Side::Bottom).y;
+    let x = title[..title.find('‹').unwrap()].chars().count() as u16;
+    ph.click(LEFT, x, y).await;
+    assert!(ph.marked().starts_with("cat"));
+    assert_ne!(ph.marked(), "cat 15");
+    ph.command("term-next").await;
+    ph.command("term-next").await;
+    assert!(
+        ph.bottom_title().contains('›') || ph.marked() == "cat 15",
+        "{}",
+        ph.bottom_title()
+    );
+
+    // Narrow: which of how many, clickable.
+    ph.size(44, 30).await;
+    ph.command("term-previous").await;
+    ph.command("term-next").await;
+    let title = ph.bottom_title();
+    let at = title.find("/15 ").expect(&title);
+    let x = title[..at].chars().count() as u16;
+    let count = |ph: &mut Ph| {
+        let title = ph.bottom_title();
+        title[..title.find("/15").unwrap()]
+            .rsplit(' ')
+            .next()
+            .unwrap()
+            .parse::<u16>()
+            .unwrap()
+    };
+    let was = count(&mut ph);
+    let y = ph.side(Side::Bottom).y;
+    ph.click(LEFT, x, y).await;
+    assert_eq!(count(&mut ph), was % 15 + 1);
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn find_action_asks_what_to_run() -> anyhow::Result<()> {
+    let mut ph = Ph::new(AppBuilder::new(), 120, 40).await;
+    ph.keys("<Cmd-A>").await;
+    ph.keys("Run Command in Terminal<ret>").await;
+    assert!(ph.shows("Run in a new terminal:"));
+    ph.keys("echo asked for<ret>").await;
+    wait_for(&mut ph, "[exit 0").await;
+    assert_eq!(ph.focused(), Some("terminal"));
+    assert!(ph.shows("asked for"));
+    // And the others are there under plain names.
+    ph.keys("<Cmd-A>").await;
+    ph.keys("View: Terminal").await;
+    for name in ["New", "Next", "Previous", "Close"] {
+        assert!(ph.shows(&format!("View: {name} Terminal")), "{name}");
+    }
+    Ok(())
+}
+
+fn alive(pid: i32) -> bool {
+    // SAFETY: signal 0 sends nothing; it only asks whether the process is there.
+    unsafe { libc::kill(pid, 0) == 0 }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn quitting_and_closing_leave_nothing_running() -> anyhow::Result<()> {
+    // The second ignores the hangup.
+    let script = "test -e \"$0\" && trap '' HUP; touch \"$0\"; sleep 30 & echo job=$!.; \
+                  echo pid=$$.; wait";
+    let dir = tempfile::tempdir()?;
+    let marker = dir.path().join("started");
+    let mut ph = Ph::new(AppBuilder::new(), 120, 40).await;
+    let marker = marker.to_str().unwrap().to_string();
+    let panel = Terminal::running(Which::Terminal, &["/bin/sh", "-c", script, &marker]);
+    ph.frame().replace(Box::new(panel));
+    let mut all = Vec::new();
+    for _ in 0..4 {
+        ph.command("term-new").await;
+        wait_for(&mut ph, "pid=").await;
+        for what in ["job=", "pid="] {
+            let (x, y) = ph.find(what);
+            let row: String = ph.screen()[y as usize].chars().skip(x as usize).collect();
+            let number = &row[what.len()..row.find('.').unwrap()];
+            all.push(number.parse::<i32>()?);
+        }
+    }
+    assert!(all.iter().all(|&pid| alive(pid)), "{all:?}");
+
+    // One is closed, the rest go with ph.
+    ph.command("term-close").await;
+    let closed = all.split_off(6);
+    wait_until(&mut ph, "the closed one to end", |_| {
+        closed.iter().all(|&pid| !alive(pid))
+    })
+    .await;
+    assert!(all.iter().all(|&pid| alive(pid)), "{all:?}");
+    drop(ph);
+    let until = Instant::now() + Duration::from_secs(10);
+    while all.iter().any(|&pid| alive(pid)) {
+        assert!(Instant::now() < until, "still running: {all:?}");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    Ok(())
+}

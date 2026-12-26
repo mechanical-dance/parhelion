@@ -15,7 +15,7 @@ use super::{
     git_state::{Git, Status},
     markdown::Preview,
     paint::{has, rgb, C},
-    panel::{self, Panel, Request, Side},
+    panel::{self, Open, Panel, Request, Side},
     state::Memory,
 };
 
@@ -91,6 +91,8 @@ pub struct Described {
 pub enum Hit {
     File(DocumentId),
     Panel(usize),
+    /// One of a panel's tabs: the panel and the tab.
+    Tab(usize, usize),
 }
 
 /// What the pressed mouse button is holding.
@@ -264,6 +266,28 @@ impl Frame {
         (slot.open, slot.panel) = (true, i);
         self.set_focus(Some(side));
         self.shown(side).is_some()
+    }
+
+    /// A new terminal, shown and focused. False when the screen is too small to show it.
+    pub fn open_terminal(&mut self, what: Open) -> bool {
+        let Some(i) = self.find("terminal") else {
+            return false;
+        };
+        self.panels[i].open(what);
+        self.show(i)
+    }
+
+    /// Go to the next or previous terminal, or close the current one. Closing doesn't bring up a
+    /// hidden panel.
+    pub fn terminal_command(&mut self, name: &str, editor: &mut Editor) {
+        let Some(i) = self.find("terminal") else {
+            return;
+        };
+        if name != "close" {
+            self.show(i);
+        }
+        self.panels[i].command(name, editor);
+        helix_event::request_redraw();
     }
 
     /// Let the panels on screen look at the outside world.

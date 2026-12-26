@@ -143,6 +143,8 @@ impl Frame {
             .filter(|&i| self.panels[i].side() == side)
             .collect();
         let mut x = area.x + 1;
+        // The names of its own tabs stand after the panels' names.
+        let first_hit = self.hits.len();
         for &i in &tabs {
             let panel = &self.panels[i];
             let from = x;
@@ -163,7 +165,61 @@ impl Frame {
             self.hits.push((tab.intersection(area), Hit::Panel(i)));
             x += 2;
         }
+        self.draw_tabs(shown, first_hit, x, area.with_height(1), p);
         self.panels[shown].draw(area.clip_top(1), focused, p, cx);
+    }
+
+    /// The tabs of the panel showing, in what is left of its title row from `x`: the current one
+    /// marked as the current file is. What doesn't fit is counted at the ends.
+    fn draw_tabs(&mut self, panel: usize, first_hit: usize, x: u16, row: Rect, p: &mut Paint) {
+        let look = p.look;
+        let Some((names, current)) = self.panels[panel].tabs() else {
+            return;
+        };
+        let dim = text(look.dim, false);
+        let end = row.right().saturating_sub(1);
+        let widths: Vec<u16> = names.iter().map(|name| width(name)).collect();
+        // After a faint divider.
+        let start = x.saturating_add(2);
+        let Some(fit) = super::tabs::fit(&widths, current, end.saturating_sub(start)) else {
+            // No room for a name: which one of how many, over the end of the row.
+            let label = format!(" {}/{} ", current + 1, names.len());
+            let from = end.saturating_sub(width(&label)).max(row.x);
+            p.put(from, row.y, end, &label, text(look.text, true));
+            let next = Hit::Tab(panel, (current + 1) % names.len());
+            let area = Rect::new(from, row.y, end.saturating_sub(from), 1);
+            // In front of the panel name it may cover.
+            self.hits.insert(first_hit, (area, next));
+            return;
+        };
+        p.put(x, row.y, end, "│", text(look.faint, false));
+        let mut x = start;
+        let mut more = |p: &mut Paint, x: &mut u16, label: String, at: usize| {
+            let from = *x;
+            *x = p.put(from, row.y, end, &label, dim);
+            let area = Rect::new(from, row.y, x.saturating_sub(from), 1);
+            self.hits.push((area, Hit::Tab(panel, at)));
+        };
+        if fit.from > 0 {
+            more(p, &mut x, format!("‹{} ", fit.from), fit.from - 1);
+        }
+        let mut hits = Vec::new();
+        for i in fit.from..fit.to {
+            let name = widths[i].min(fit.longest);
+            let tab = Rect::new(x, row.y, name + 2, 1).intersection(row);
+            let on = i == current;
+            if on {
+                p.fill(tab, look.base);
+            }
+            let style = text(if on { look.text } else { look.soft }, on);
+            p.put(x + 1, row.y, x + 1 + name, names[i], style);
+            hits.push((tab, Hit::Tab(panel, i)));
+            x = tab.right();
+        }
+        if fit.to < names.len() {
+            more(p, &mut x, format!(" {}›", names.len() - fit.to), fit.to);
+        }
+        self.hits.extend(hits);
     }
 
     /// One line between neighbouring panels. The halo lights the lines around the focused panel

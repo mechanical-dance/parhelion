@@ -13,12 +13,12 @@ use helix_view::{
 };
 use tui::buffer::Buffer as Surface;
 
-use super::{events, menu};
+use super::{commands::new_terminal, events, menu, panel::Open};
 use crate::{
     commands::{self, MappableCommand},
     compositor::{Component, Compositor, Context, Event, EventResult},
     keymap::ReverseKeymap,
-    ui::{overlay::overlaid, EditorView, Picker, PickerColumn},
+    ui::{self, overlay::overlaid, EditorView, Picker, PickerColumn, Prompt, PromptEvent},
 };
 
 const NAMED: &[(&str, &str)] = &[
@@ -76,6 +76,11 @@ const NAMED: &[(&str, &str)] = &[
     ("View: Files", "files_panel"),
     ("View: Toggle Git-Ignored Files", ":toggle-git-ignored"),
     ("View: Terminal", "terminal_panel"),
+    ("View: New Terminal", ":term-new"),
+    ("View: Run Command in Terminal", ":term"),
+    ("View: Next Terminal", ":term-next"),
+    ("View: Previous Terminal", ":term-previous"),
+    ("View: Close Terminal", ":term-close"),
     ("View: Problems", "problems_panel"),
     ("View: Problems in Project", ":scan-project"),
     ("View: AI Chat", "chat_panel"),
@@ -191,7 +196,26 @@ fn run(command: MappableCommand, compositor: &mut Compositor, cx: &mut Context) 
             view.frame.set_focus(None);
         }
     }
+    // Chosen from a list, `:term` has yet to be told what to run.
+    if command.name() == "term" {
+        compositor.push(Box::new(ask_what_to_run()));
+        return;
+    }
     menu::execute(&command, compositor, cx);
+}
+
+fn ask_what_to_run() -> Prompt {
+    Prompt::new(
+        "Run in a new terminal: ".into(),
+        None,
+        ui::completers::none,
+        |cx, input, event| {
+            let line = input.trim();
+            if event == PromptEvent::Validate && !line.is_empty() {
+                new_terminal(cx, Open::Command(line.into()));
+            }
+        },
+    )
 }
 
 impl Component for FindAction {

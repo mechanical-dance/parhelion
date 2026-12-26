@@ -199,6 +199,26 @@ impl Screen {
         });
     }
 
+    /// The program is gone: if it left anything to read, or failed, say below it how it ended
+    /// and hide the cursor. False when there is nothing to keep, as after a full-screen program
+    /// that was quit.
+    pub fn finish(&mut self, code: u32) -> bool {
+        self.scroll(0);
+        let blank = self.term.grid().history_size() == 0
+            && (0..self.size().0 as usize)
+                .all(|row| self.row(row).all(|cell| matches!(cell.c, ' ' | '\0')));
+        if code == 0 && blank {
+            return false;
+        }
+        let new_line = match self.term.grid().cursor.point.column.0 {
+            0 => "",
+            _ => "\r\n",
+        };
+        let note = format!("{new_line}\x1b[0m\x1b[2m[exit {code} · enter closes]\x1b[0m\x1b[?25l");
+        self.process(note.as_bytes());
+        true
+    }
+
     /// Where the program wants its cursor, from the top left of the view, and its shape.
     pub fn cursor(&self) -> Option<(u16, u16, CursorShape)> {
         if !self.mode().contains(TermMode::SHOW_CURSOR) || self.scrolled() > 0 {

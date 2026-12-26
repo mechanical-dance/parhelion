@@ -1,7 +1,7 @@
 //! The one panel type. A panel draws its inside and answers keys and clicks. Opening, focus,
 //! closing, resizing, title rows and remembering belong to the frame and are the same for all.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use helix_core::Position;
 use helix_view::{
@@ -56,6 +56,14 @@ pub enum Request {
 }
 
 pub type Job = Box<dyn FnOnce(&mut Frame, &mut Context)>;
+
+/// A new terminal.
+pub enum Open {
+    /// A shell, in this folder or the project's.
+    Shell(Option<PathBuf>),
+    /// A command line, run in the project's folder.
+    Command(String),
+}
 
 pub trait Panel {
     /// Used to open and remember it.
@@ -121,6 +129,18 @@ pub trait Panel {
     fn act(&mut self, _name: &'static str, _cx: &mut Context) -> Reply {
         Reply::Done
     }
+
+    /// What it holds, when it holds several, by name, and the one showing. The names stand in
+    /// the title row.
+    fn tabs(&self) -> Option<(Vec<&str>, usize)> {
+        None
+    }
+
+    /// Show one of its [`Self::tabs`].
+    fn select_tab(&mut self, _at: usize) {}
+
+    /// Hold one more program, and show it.
+    fn open(&mut self, _what: Open) {}
 
     /// The keys have been quiet for a moment: a good time for a panel on screen to look at the
     /// outside world. Must not block.
