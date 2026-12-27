@@ -1055,3 +1055,25 @@ fn rename(editor: &mut Editor, old: &Path, new: &Path) -> std::io::Result<()> {
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn names_stay_in_the_project() {
+        let (root, base) = (Path::new("/a/project"), Path::new("/a/project/src"));
+        let name = |name| within(root, base, name);
+        for (typed, path) in [
+            ("x.rs", "/a/project/src/x.rs"),
+            ("new/x.rs", "/a/project/src/new/x.rs"),
+            ("../x.rs", "/a/project/x.rs"),
+            ("/a/project/x.rs", "/a/project/x.rs"),
+        ] {
+            assert_eq!(name(typed).as_deref(), Some(Path::new(path)), "{typed}");
+        }
+        for typed in ["..", "../../x", "/tmp/x", "/a/project", "/a/project-2/x"] {
+            assert_eq!(name(typed), None, "{typed}");
+        }
+    }
+}

@@ -18,6 +18,7 @@ use super::{
     paint::{has, rgb, C},
     panel::{self, Open, Panel, Request, Side},
     state::Memory,
+    term::agent::Review,
 };
 
 /// The editor keeps at least this many columns.
@@ -155,6 +156,8 @@ pub struct Frame {
     pub(super) reading: bool,
     /// Where the cursor of a search in the viewer is.
     pub(super) search_cursor: Option<Position>,
+    /// What the chat wants to change, until the user answers.
+    pub(super) review: Option<Review>,
 }
 
 impl Default for Frame {
@@ -190,6 +193,7 @@ impl Default for Frame {
             git: Git::default(),
             had_focus: None,
             preview: None,
+            review: None,
             reading: false,
             search_cursor: None,
         }

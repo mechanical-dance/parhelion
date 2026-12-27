@@ -171,15 +171,18 @@ impl Request {
                 std::thread::spawn(move || reply(stream, Ok("approved".into())));
                 return;
             }
-            // The review outlives the request: the user answers it with a key.
-            let result = stash_review(
-                self.args.first().map_or("", String::as_str),
-                self.args.get(1).map_or("", String::as_str),
-                self.stream.try_clone().unwrap(),
-            );
-            if let Err(err) = result {
-                std::thread::spawn(move || reply(self.stream, Err(err)));
+            if frame.review.is_some() {
+                let busy = Err("a review is already waiting".into());
+                std::thread::spawn(move || reply(self.stream, busy));
+                return;
             }
+            // The review outlives the request: the user answers it with a key.
+            let mut args = self.args.into_iter();
+            frame.review = Some(Review {
+                path: args.next().unwrap_or_default(),
+                diff: args.next().unwrap_or_default(),
+                stream: self.stream,
+            });
             return;
         }
         let result = run(&self.op, &self.args, frame, cx);
@@ -191,50 +194,18 @@ impl Request {
 
 // ------------------------------------------------------------------ review
 
-/// A review waiting for the user: the path being edited, the diff shown, and the stream to reply on.
-struct Pending {
-    path: String,
-    diff: String,
+/// An edit waiting for the user's yes or no. Each ph has its own, in its frame.
+pub struct Review {
+    pub path: String,
+    pub diff: String,
     stream: UnixStream,
 }
 
-static PENDING: std::sync::Mutex<Option<Pending>> = std::sync::Mutex::new(None);
-
-/// The review waiting for a key, if any.
-pub fn pending_review() -> Option<(String, String)> {
-    PENDING
-        .lock()
-        .unwrap()
-        .as_ref()
-        .map(|p| (p.path.clone(), p.diff.clone()))
-}
-
-/// Has a review been stashed (and so the frame must draw the overlay)?
-pub fn has_pending_review() -> bool {
-    PENDING.lock().unwrap().is_some()
-}
-
-/// Answer the pending review: accept or reject. Replies on the socket.
-pub fn answer_review(accept: bool) {
-    let pending = PENDING.lock().unwrap().take();
-    if let Some(p) = pending {
+impl Review {
+    pub fn answer(self, accept: bool) {
         let result = if accept { "approved" } else { "rejected" };
-        reply(p.stream, Ok(result.into()));
+        reply(self.stream, Ok(result.into()));
     }
-}
-
-/// Stash a review and return it, so the caller can skip replying.
-fn stash_review(path: &str, diff: &str, stream: UnixStream) -> Result<String, String> {
-    let mut guard = PENDING.lock().unwrap();
-    if guard.is_some() {
-        return Err("a review is already waiting".into());
-    }
-    *guard = Some(Pending {
-        path: path.to_string(),
-        diff: diff.to_string(),
-        stream,
-    });
-    Ok("review pending".into())
 }
 
 fn run(op: &str, args: &[String], frame: &mut Frame, cx: &mut Context) -> Result<String, String> {

@@ -59,8 +59,8 @@ impl Frame {
             None => self.hint(cx.editor),
         };
         p.hint(&hint);
-        if let Some((path, diff)) = super::term::agent::pending_review() {
-            self.draw_review(&mut p, &path, &diff);
+        if let Some(review) = &self.review {
+            self.draw_review(&mut p, &review.path, &review.diff);
         }
     }
 

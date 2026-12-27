@@ -896,3 +896,65 @@ impl Panel for Problems {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn file(name: &str, problems: &[(usize, usize)]) -> Rc<File> {
+        let problem = |&(rank, line): &(usize, usize)| Problem {
+            place: Place::Open(0),
+            line,
+            column: 0,
+            rank,
+            message: "m".into(),
+            source: "s".into(),
+        };
+        let problems = problems.iter().map(problem).collect();
+        Rc::new(File::new(None, name.into(), Some(name.into()), problems))
+    }
+
+    fn listed(files: &[Rc<File>], folded: &HashSet<Group>) -> Vec<String> {
+        let rows = rows(files, folded).into_iter().map(|row| match row {
+            Row::File(file, open) => format!("{} {open}", file.name),
+            Row::Type(_, rank, count, open) => format!("{} {count} {open}", TYPES[rank].1),
+            Row::Problem(_, p) => p.line.to_string(),
+        });
+        rows.collect()
+    }
+
+    #[test]
+    fn problems_are_grouped_and_fold() {
+        let files = [file("a", &[(1, 2), (0, 9), (0, 1)]), file("b", &[(3, 5)])];
+        let mut folded = HashSet::new();
+        let all = [
+            "a true",
+            "Errors 2 true",
+            "1",
+            "9",
+            "Warnings 1 true",
+            "2",
+            "b true",
+            "Hints 1 true",
+            "5",
+        ];
+        assert_eq!(listed(&files, &folded), all);
+        folded.insert(group_type(&files[0], 0));
+        let some = ["a true", "Errors 2 false", "Warnings 1 true"];
+        assert_eq!(listed(&files, &folded)[..3], some);
+        folded.insert(group_file(&files[0]));
+        assert_eq!(listed(&files, &folded)[..2], ["a false", "b true"]);
+    }
+
+    #[test]
+    fn a_title_counts_its_problems() {
+        for (ranks, says) in [
+            (&[0, 0, 1][..], "2 errors, 1 warning"),
+            (&[0, 1, 1], "1 error, 2 warnings"),
+            (&[2, 3], "2 other"),
+        ] {
+            let problems: Vec<_> = ranks.iter().map(|&rank| (rank, 0)).collect();
+            assert_eq!(counted(&file("a", &problems)), says);
+        }
+    }
+}
