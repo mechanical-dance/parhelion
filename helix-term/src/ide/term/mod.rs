@@ -98,6 +98,8 @@ pub struct Terminal {
     theme: Option<(String, PathBuf)>,
     /// What the chat's tools talk to.
     socket: Option<agent::Socket>,
+    /// The chat had to start without its tools.
+    toolless: bool,
     /// Text typed before the program was there; sent once it is.
     pending: Vec<u8>,
     /// What omp is doing, read from the status file.
@@ -122,6 +124,7 @@ impl Terminal {
             stand_in: cfg!(feature = "integration").then(|| vec!["/bin/cat".into()]),
             theme: None,
             socket: None,
+            toolless: false,
             pending: Vec::new(),
             status: None,
             held: false,
@@ -326,7 +329,7 @@ impl Terminal {
         }
     }
 
-    fn start(&mut self, at: usize, size: (u16, u16), look: &Look, cx: &Context) {
+    fn start(&mut self, at: usize, size: (u16, u16), look: &Look, cx: &mut Context) {
         let program = &self.programs[at];
         let command = program.command.clone();
         let mut cwd = program
@@ -336,10 +339,27 @@ impl Terminal {
         let redraw = helix_event::redraw_requester();
         if self.kind == Kind::Chat {
             cwd = chat_dir(cx.editor).unwrap_or(cwd);
-            self.socket = agent::Socket::listen(
-                &helix_loader::cache_dir().join("ipc"),
-                helix_event::redraw_requester(),
-            );
+            let cache = helix_loader::cache_dir();
+            // A stand-in has no use for the tools, and tests must leave the user's copy alone.
+            let written = match self.stand_in {
+                Some(_) => Ok(()),
+                None => write_tools(&cache),
+            };
+            let ready = written.and_then(|()| {
+                let dir = cache.join("ipc");
+                agent::Socket::listen(&dir, helix_event::redraw_requester())
+                    .map_err(|err| cannot("create its socket in", &dir, &err))
+            });
+            self.toolless = ready.is_err();
+            self.socket = ready
+                .map_err(|why| {
+                    let said = format!("Chat started without editor tools: {why}");
+                    log::warn!("{said}");
+                    cx.editor.set_error(said);
+                    // The title row of this frame is already drawn.
+                    helix_event::request_redraw();
+                })
+                .ok();
         }
         let socket = self.socket.as_ref().map(|s| s.path().to_owned());
         let launch: Launch = if let Some(line) = command {
@@ -879,7 +899,9 @@ impl Panel for Terminal {
     }
 
     fn note(&self) -> Option<String> {
-        if self.kind == Kind::Chat {
+        if self.toolless {
+            Some("[editor tools unavailable]".into())
+        } else if self.kind == Kind::Chat {
             self.status.clone()
         } else {
             None
@@ -952,24 +974,40 @@ fn chat_dir(editor: &Editor) -> Option<PathBuf> {
         .map(Path::to_path_buf)
 }
 
-/// omp, through a login shell so it finds what the user's PATH finds, with the editor tools.
+fn cannot(what: &str, path: &Path, err: &std::io::Error) -> String {
+    let path = helix_stdx::path::fold_home_dir(path);
+    format!("can't {what} {}: {err}", path.display())
+}
+
+fn tools_file(cache: &Path) -> PathBuf {
+    cache.join("ph-tools.ts")
+}
+
+/// Put the chat's tools where omp can load them.
+fn write_tools(cache: &Path) -> Result<(), String> {
+    let tools = tools_file(cache);
+    // Every ph shares this file, and a chat elsewhere may be reading it.
+    if std::fs::read(&tools).is_ok_and(|now| now == OMP_TOOLS.as_bytes()) {
+        return Ok(());
+    }
+    std::fs::create_dir_all(cache)
+        .and_then(|()| std::fs::write(&tools, OMP_TOOLS))
+        .map_err(|err| cannot("write", &tools, &err))
+}
+
+/// omp, through a login shell so it finds what the user's PATH finds, with the editor tools if
+/// there is a socket for them.
 fn chat(cache: &Path, socket: Option<&Path>) -> CommandBuilder {
     let mut command = CommandBuilder::new(user_shell());
-    let tools = cache.join("ph-tools.ts");
-    // Every ph shares this file, and a chat elsewhere may be reading it.
-    let written = if std::fs::read(&tools).is_ok_and(|now| now == OMP_TOOLS.as_bytes()) {
-        Ok(())
-    } else {
-        std::fs::create_dir_all(cache).and_then(|()| std::fs::write(&tools, OMP_TOOLS))
-    };
+    let tools = tools_file(cache);
     match socket {
-        Some(socket) if written.is_ok() => {
+        Some(socket) => {
             command.env("PH_SOCKET", socket);
             command.env("PH_OMP_TOOLS", &tools);
             command.env("PH_CACHE_DIR", cache);
             command.args(["-lc", "exec omp -e \"$PH_OMP_TOOLS\""]);
         }
-        _ => command.args(["-lc", "exec omp"]),
+        None => command.args(["-lc", "exec omp"]),
     }
     command
 }

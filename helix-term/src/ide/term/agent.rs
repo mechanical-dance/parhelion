@@ -50,20 +50,21 @@ pub struct Request {
 }
 
 impl Socket {
-    /// Listen in `dir`, under a name with this process in it. `None` when that can't be done;
-    /// the chat then runs without its tools.
-    pub fn listen(dir: &Path, redraw: impl Fn() + Send + Sync + 'static) -> Option<Self> {
-        std::fs::create_dir_all(dir).ok()?;
-        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700)).ok()?;
+    /// Listen in `dir`, under a name with this process in it. When that can't be done, the chat
+    /// runs without its tools.
+    pub fn listen(
+        dir: &Path,
+        redraw: impl Fn() + Send + Sync + 'static,
+    ) -> std::io::Result<Self> {
+        std::fs::create_dir_all(dir)?;
+        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))?;
         remove_stale(dir);
         static NUMBER: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
         let number = NUMBER.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         let path = dir.join(format!("hx-{}-{number}.sock", std::process::id()));
         let _ = std::fs::remove_file(&path);
-        let listener = UnixListener::bind(&path)
-            .map_err(|err| log::warn!("no socket for the chat at {}: {err}", path.display()))
-            .ok()?;
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).ok()?;
+        let listener = UnixListener::bind(&path)?;
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))?;
         let (send, requests) = channel();
         let redraw = Arc::new(redraw);
         let closed = Arc::new(AtomicBool::new(false));
@@ -82,7 +83,7 @@ impl Socket {
                 std::thread::spawn(move || receive(stream, send, &*redraw));
             }
         });
-        Some(Self {
+        Ok(Self {
             path,
             requests,
             closed,
