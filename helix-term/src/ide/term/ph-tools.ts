@@ -125,7 +125,10 @@ function diffFor(input: Record<string, unknown> | undefined): string {
 	if (content !== undefined) return content.split("\n").map(l => "+ " + l).join("\n").slice(0, 4000);
 	const edits = Array.isArray(input.edits) ? input.edits : undefined;
 	if (edits) {
-		return edits.map((e: any) => (e?.oldText !== undefined ? "- " + e.oldText + "\n+ " + e.newText : "")).filter(Boolean).join("\n").slice(0, 4000);
+		const hunks = edits
+			.map((e: any) => (e?.oldText !== undefined ? "- " + e.oldText + "\n+ " + e.newText : ""))
+			.filter(Boolean);
+		return hunks.join("\n@@\n").slice(0, 4000);
 	}
 	return "(no diff available)";
 }
@@ -192,7 +195,7 @@ export default function (pi: ExtensionAPI) {
 		async execute(_id, p) {
 			const diff = "- " + p.old_text.split("\n").join("\n- ") + "\n+ " + p.new_text.split("\n").join("\n+ ");
 			const reviewed = await ask("review", [p.path ?? "", diff, "0"], 600000).catch(() => "rejected");
-			if (reviewed !== "approved") throw new Error("rejected by the user");
+			if (reviewed !== "approved" && !reviewed.startsWith("approved:")) throw new Error("rejected by the user");
 			return text(await ask("edit", [p.path, p.old_text, p.new_text, p.save ? "true" : ""]));
 		},
 		renderCall(args: any) {
@@ -361,7 +364,7 @@ export default function (pi: ExtensionAPI) {
 		snapshotFile(p);
 		const diff = diffFor(e.input);
 		const reviewed = await ask("review", [p, diff, "0"], 600000).catch(() => "rejected");
-		if (reviewed !== "approved") {
+		if (reviewed !== "approved" && !reviewed.startsWith("approved:")) {
 			return { block: true, reason: "rejected by the user in Parhelion" };
 		}
 	});

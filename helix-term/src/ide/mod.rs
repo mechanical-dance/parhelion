@@ -37,7 +37,7 @@ pub use scan::set_project;
 pub mod state;
 pub mod status;
 mod tabs;
-mod term;
+pub(crate) mod term;
 #[cfg(feature = "integration")]
 pub use term::{Kind, Terminal};
 pub mod themes;

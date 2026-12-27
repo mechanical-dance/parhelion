@@ -178,9 +178,13 @@ impl Request {
             }
             // The review outlives the request: the user answers it with a key.
             let mut args = self.args.into_iter();
+            let path = args.next().unwrap_or_default();
+            let diff = args.next().unwrap_or_default();
+            let hunks = split_hunks(&diff);
             frame.review = Some(Review {
-                path: args.next().unwrap_or_default(),
-                diff: args.next().unwrap_or_default(),
+                path,
+                diff,
+                hunks,
                 stream: self.stream,
             });
             return;
@@ -198,14 +202,49 @@ impl Request {
 pub struct Review {
     pub path: String,
     pub diff: String,
+    pub hunks: Vec<String>,
     stream: UnixStream,
 }
 
 impl Review {
-    pub fn answer(self, accept: bool) {
-        let result = if accept { "approved" } else { "rejected" };
+    pub fn answer(self, accept: bool, hunks: Option<Vec<usize>>) {
+        let result = if !accept {
+            "rejected".to_string()
+        } else {
+            match hunks {
+                None => "approved".to_string(),
+                Some(hs) if hs.len() >= self.hunks.len() => "approved".to_string(),
+                Some(hs) => format!("approved:{}", hs.iter().map(|h| (h + 1).to_string()).collect::<Vec<_>>().join(",")),
+            }
+        };
         reply(self.stream, Ok(result.into()));
     }
+}
+
+/// Split a diff into hunks on lines that are exactly `@@`. A diff with no `@@` is one hunk.
+pub fn split_hunks(diff: &str) -> Vec<String> {
+    let mut hunks: Vec<String> = Vec::new();
+    let mut cur = String::new();
+    for line in diff.lines() {
+        if line.trim() == "@@" {
+            if !cur.trim().is_empty() {
+                hunks.push(cur.trim_end().to_string());
+            }
+            cur = String::new();
+        } else {
+            if !cur.is_empty() {
+                cur.push('\n');
+            }
+            cur.push_str(line);
+        }
+    }
+    if !cur.trim().is_empty() {
+        hunks.push(cur.trim_end().to_string());
+    }
+    if hunks.is_empty() {
+        hunks.push(diff.to_string());
+    }
+    hunks
 }
 
 fn run(op: &str, args: &[String], frame: &mut Frame, cx: &mut Context) -> Result<String, String> {

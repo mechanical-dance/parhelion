@@ -104,13 +104,22 @@ impl EditorView {
     fn frame_key(&mut self, key: KeyEvent, cx: &mut Context) -> Option<EventResult> {
         // A review waiting for a key takes every key.
         if self.frame.review.is_some() {
-            let accept = match key.code {
-                KeyCode::Char('y') | KeyCode::Char('Y') | KeyCode::Enter => true,
-                KeyCode::Char('n') | KeyCode::Char('N') | KeyCode::Esc => false,
+            let (accept, hunks) = match key.code {
+                KeyCode::Char('y') | KeyCode::Char('Y') | KeyCode::Enter => (true, None),
+                KeyCode::Char('n') | KeyCode::Char('N') | KeyCode::Esc => (false, None),
+                KeyCode::Char(c) if c.is_ascii_digit() => {
+                    let n = c.to_digit(10).unwrap() as usize;
+                    let review = self.frame.review.as_ref().unwrap();
+                    if n >= 1 && n <= review.hunks.len() {
+                        (true, Some(vec![n - 1]))
+                    } else {
+                        return DONE;
+                    }
+                }
                 _ => return DONE,
             };
             if let Some(review) = self.frame.review.take() {
-                review.answer(accept);
+                review.answer(accept, hunks);
             }
             return DONE;
         }

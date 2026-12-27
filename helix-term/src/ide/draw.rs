@@ -79,21 +79,33 @@ impl Frame {
         let title = if path.is_empty() { "omp wants to edit".to_string() } else { format!("omp wants to edit {path}") };
         p.put(x + 2, row, box_.right() - 1, &title, text(look.accent, true));
         row += 1;
+        let hunks = crate::ide::term::agent::split_hunks(diff);
+        let multi = hunks.len() > 1;
         let mut shown = 0usize;
-        for line in diff.lines() {
+        for (i, hunk) in hunks.iter().enumerate() {
             if row >= box_.bottom() - 2 || shown >= 6 {
                 break;
             }
-            let ink = if line.starts_with('-') { look.error } else if line.starts_with('+') { look.added } else { look.soft };
-            p.put(x + 2, row, box_.right() - 1, line, text(ink, false));
-            row += 1;
-            shown += 1;
+            if multi {
+                p.put(x + 2, row, box_.right() - 1, &format!("  hunk {}", i + 1), text(look.accent, true));
+                row += 1;
+            }
+            for line in hunk.lines() {
+                if row >= box_.bottom() - 2 || shown >= 6 {
+                    break;
+                }
+                let ink = if line.starts_with('-') { look.error } else if line.starts_with('+') { look.added } else { look.soft };
+                p.put(x + 2, row, box_.right() - 1, line, text(ink, false));
+                row += 1;
+                shown += 1;
+            }
         }
-        if diff.lines().count() > shown {
+        let total: usize = hunks.iter().map(|h| h.lines().count()).sum();
+        if total > shown {
             p.put(x + 2, row, box_.right() - 1, "…", text(look.dim, false));
-            row += 1;
         }
-        p.put(x + 2, box_.bottom() - 2, box_.right() - 1, "y accept   n reject", text(look.dim, false));
+        let hint = if multi { "1-9 hunk   y all   n reject" } else { "y accept   n reject" };
+        p.put(x + 2, box_.bottom() - 2, box_.right() - 1, hint, text(look.dim, false));
     }
 
     fn title_row(&self, p: &mut Paint, row: Rect, lit: f32) {
