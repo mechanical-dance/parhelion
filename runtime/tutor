@@ -1,538 +1,456 @@
 
+                    ▗▄▛▘                     ▝▙
+                  ▄█▀                         ▝▜▄
+                ▗█▛                             ▜▙
+               ▟█▀                               █▙
+              ▟█▛             ▌                  ▝█▌
+             ▗██            ▗▟█▄▖                 ██
+            ▗▟█▙          ▗██████▙                ▐█▖
+           ███████       ██████████▌              ▐█▌
+            ▝▜█▛          ▝██████▛                ▟█▌
+             ▝██            ▝▜█▀▘                 ██
+              ▜█▙             ▌                 ▗▟█▛
+               ▜█▙                            ▀████▙
+                ▝█▙▖                           ▐█████▖
+                  ▀▜▙▖                         ▐▀
+                    ▝▀▚▖
 
-                      _.-''''''''''''''-._
-                  .-''                    ''-.
-
-              (o)            (###)            (o)
-
-                  '-..                    ..-'
-                      ''-..............-''
-
-            ___  _   ___ _  _ ___ _    ___ ___  _  _
-           | _ \/_\ | _ \ || | __| |  |_ _/ _ \| \| |
-           |  _/ _ \|   / __ | _|| |__ | | (_) | .` |
-           |_|/_/ \_\_|_\_||_|___|____|___\___/|_|\_|
-
-                  A terminal IDE built on Helix.
-
-
-                Welcome to the Parhelion tutorial!
-        Press the j key until you reach START HERE.
-
-
-=================================================================
-=                           START HERE                          =
-=================================================================
-
- Your code, its files, Git, a shell, problems and an AI chat,
- side by side. The lessons make files and commit, so use an
- empty folder. Not in one? Type :q! and Enter, then run:
-
-   mkdir ~/ph-practice && cd ~/ph-practice && ph --tutor
-
-   PART 1  The workbench   panels, files, terminal, Git
-   PART 2  The AI chat     ask, send, review
-   PART 3  Make it yours   folding, Markdown, themes, keys
-   PART 4  Editing         selections, cursors and the rest
-
- Hold j to read on. To jump, type /^= +PART 4 and Enter.
-
-
-
-
+               █▀█ ▄▀█ █▀█ █ █ █▀▀ █   █ █▀█ █▄ █
+               █▀▀ █▀█ █▀▄ █▀█ ██▄ █▄▄ █ █▄█ █ ▀█
 
 
 =================================================================
-=                     PART 1: THE WORKBENCH                     =
-=================================================================
-=                WORKBENCH 1: FIVE THINGS TO KNOW               =
+=                        BEFORE YOU START                       =
 =================================================================
 
- 1. Parhelion is modal. You are in Normal mode: keys are
-    commands. The corner at the bottom left says NOR.
- 2. h j k l, or the arrows, move. Ctrl-d and Ctrl-u go half a
-    page down and up. The mouse clicks and scrolls.
- 3. i starts typing (Insert mode, INS). Escape goes back to
-    Normal. When in doubt, press Escape.
- 4. : starts a command, such as :w to save. Enter runs it.
- 5. The bottom line of the screen lists the keys that work
-    where you are. Read it whenever you are lost.
+ Parhelion works with these. This is what you have:
 
- Try it: press i, type your name, press Escape, then press u to
- undo it.
+{{setup}}
 
- On a Mac, run make keys in Parhelion's folder once. Then the
- function keys work without fn and the Cmd keys work in every
- terminal. On Linux, Cmd means the Super key.
+{{project}}
 
+ To read on, hold j. Ctrl-d goes half a page, and the mouse
+ wheel scrolls too. The bottom line of the screen always lists
+ the keys that work where you are.
 
+    1  Move and type              8  Problems and meaning
+    2  The code and its files     9  Run it
+    3  The panels around it      10  Commit it
+    4  Move through code         11  Get around
+    5  Select, then act          12  Make it yours
+    6  Write and rearrange       13  The AI chat
+    7  Many cursors
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
+ To jump to a lesson, type /^= +7 and press Enter.
 
 
 
 =================================================================
-=                      WORKBENCH 2: PANELS                      =
+=                        1  MOVE AND TYPE                       =
 =================================================================
 
- Around your text are panels. Each one has a key:
+ The editor has modes. You start in Normal mode, where keys are
+ commands; the corner at the bottom left says NOR.
+
+   h j k l     move left, down, up, right (arrows work too)
+   i           Insert mode (INS): now keys type text
+   Escape      back to Normal. When in doubt, press it.
+   u   U       undo, redo
+   :           run a command by name, such as :w to save
+
+ 1. Press i, type your name, press Escape.
+ 2. Press u. It is gone. Press U, then u again.
+
+
+
+=================================================================
+=                    2  THE CODE AND ITS FILES                  =
+=================================================================
+
+ Put the code beside this text, so you can read and work at the
+ same time:
+
+ 1. Type :vsplit and press Enter. (On a narrow screen, use
+    :hsplit, which puts one half above the other.)
+ 2. Press Ctrl-w and then w to cross to the other half.
+ 3. Press F1. The project's files open. Press Enter on
+    orders.py.
+ 4. Press F1 twice: once to go back into the files, once to
+    close them.
+
+ Read on in one half and work in the other. A file opens in the
+ half you were last in. If you lose this text, type :tutor.
+
+ orders.py is on a tab at the top. It has mistakes on purpose,
+ and you will fix them all.
+
+ In the Files panel:
+
+   Enter          open the file or folder
+   Right  Left    into a folder, out of it
+   n f    n d     new file, new folder
+   r   d   y      rename, delete to the Trash, copy the path
+   O              a menu: open in a split, show in Finder...
+
+ 5. Press F1, then n f, and make scratch.txt.
+ 6. Press F1, select scratch.txt, press d and then y.
+ 7. Press F1 to close the panel, and open orders.py again from
+    its tab.
+
+
+
+=================================================================
+=                     3  THE PANELS AROUND IT                   =
+=================================================================
+
+ Around your code are panels, each with a key:
 
    F1  Files       F3  Terminal    F5        AI Chat
    F2  Git         F4  Problems    Shift-F2  Git log
 
- One rule covers them all: the key opens a closed panel, moves
- you into an open one, and closes the one you are in.
+ The key opens a closed panel, moves you into an open one, and
+ closes the one you are in.
 
- 1. Press F1. The project's files open on the left.
- 2. Press F1 again. They are gone.
- 3. Press F3, a shell. Press F3 again.
- 4. Press F4, then Escape. The panel stays open and you are back
-    in the text. Press F4 twice to close it.
+   Click              go to a panel, or back to the text
+   Cmd-Shift-] [      next and previous panel
+   Ctrl-Shift-arrows  move the edge of the panel you are in
+   drag a border      the same, with the mouse
 
- Escape leaves Files, Problems and the log. In Git, the terminal
- and the chat, Escape goes to the program inside.
+ 1. Press F4. Problems opens below. Press Escape: the panel
+    stays and you are back in the code.
+ 2. Press Cmd-Shift-] until the light is on Problems, then
+    Ctrl-Shift-Up a few times.
+ 3. Press F4 to close it.
 
+ Parhelion remembers the panels and their sizes per project.
 
-=================================================================
-=                  WORKBENCH 3: MOVE AND RESIZE                 =
-=================================================================
-
- Click in a panel or in the text to go there. From the keyboard,
- Cmd-Shift-] is the next panel and Cmd-Shift-[ the previous one.
- The text is one of the stops. A light shows where you are.
-
- Ctrl-Shift and an arrow move the edge of the panel you are in.
- You can also drag its border.
-
- 1. Press F1, then Ctrl-Shift-Right a few times.
- 2. Press Cmd-Shift-] and then Cmd-Shift-[.
- 3. Drag the border with the mouse.
- 4. Press F1 to close the panel.
-
- Parhelion remembers, for each project, which panels were open
- and how big they were.
-
-
-
-
-=================================================================
-=                 WORKBENCH 4: FIND ANY COMMAND                 =
-=================================================================
-
- You do not have to memorise this tutorial.
+ You never need to memorise a command:
 
    space ?        every command, with its keys
    Cmd-Shift-a    Find Action: the same, by plain names
-   right click    a menu for what is under the mouse: code,
-                  a file, a file's tab, a problem
+   right click    a menu for code, a file, a tab, a problem
 
- In any list, type to narrow it, pick with the arrows, press
- Enter to choose and Escape to close.
-
- 1. Press space ? and type fold. Press Escape.
- 2. Right click on a word in this text. Press Escape.
-
- space, g, m, [ and ] also show a menu of what can come next.
- Press space, look, and press Escape.
+ 4. Press space ?, type fold, and press Escape.
+ 5. Right click a word in orders.py. Press Escape.
 
 
 
 =================================================================
-=            WORKBENCH 5: KEEP THIS TUTORIAL IN SIGHT           =
+=                      4  MOVE THROUGH CODE                     =
 =================================================================
 
- You are about to open files. Split the screen first, so that
- this text stays where it is:
+ All of these are in Normal mode. Try each in orders.py.
 
- 1. Type :hsplit and press Enter. Both halves show this text.
- 2. Read in the TOP half and work in the BOTTOM half.
-    Ctrl-w and then w goes from one to the other, and so does a
-    click.
- 3. Go to the top half now.
+   w  b  e        next word, back a word, end of word
+   W  B  E        the same, counting only spaces as breaks
+   g h   g l      start, end of the line
+   g g   g e      top, end of the file
+   Ctrl-d  Ctrl-u half a page down, up
+   5j  3w         a number first repeats a move
+   :12            go to line 12
+   f (   t (      to the next (, or just before it
+   F (   T (      the same, backwards
+   /mocha Enter   search; n is the next match, N the previous
+   *              search for what is selected
 
- A file opens in the half you were last in. Before a lesson
- tells you to open or make one, go to the bottom half.
+ 1. Go to the top with g g. Search for Cafe and press n a few
+    times.
+ 2. Press :14 Enter, then g l, then g h.
 
- Lost the tutorial? Type :tutor and press Enter. It opens from
- the start, and /^= +PART 2 and Enter takes you to a part.
-
- Note: Ctrl-w and then o closes every half but yours, and
-       Ctrl-w and then q closes the one you are in.
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
+ Notice that moving with w or f also selects what you cross.
+ That is the next lesson.
 
 
 
 =================================================================
-=                    WORKBENCH 6: MAKE A FILE                   =
+=                       5  SELECT, THEN ACT                     =
 =================================================================
 
- 1. Go to the bottom half (Ctrl-w w).
- 2. Press F1, then n, then f. Type greet.py and press Enter.
- 3. Press i and type these lines, mistakes included.
-    Parhelion indents for you:
+ You select first and see it, then say what to do with it.
 
-      import os
+   x       select the line; again takes the next one
+   w  e    select a word
+   v       start stretching the selection with moves; v ends
+   ;       shrink the selection back to the cursor
+   %       select the whole file
 
-      def greet(name):
-          return "Hello, " + mesage
+   d       delete the selection
+   c       delete it and type something else
+   y  p    copy, paste after (P pastes before)
+   R       replace the selection with what you copied
+   space y / space p    the system clipboard
 
-      print(greet("you"))
+ In orders.py:
 
- 4. Press Escape, then type :w and press Enter (or Cmd-s).
+ 1. The first line says "an an". Put the cursor on the second
+    "an" with w, so it is selected, and press d.
+ 2. "Corner Cafe" is printed twice. Go to one of those lines and
+    press x, then d.
+ 3. Press u, then U. Then save with :w (or Cmd-s).
 
- The file is in the tree and its name is on a tab. Marks beside
- the lines show what a language server thinks of your code. It
- can take a few seconds to start.
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
+ The colored marks beside the lines are your changes since the
+ last commit.
 
 
 
 =================================================================
-=                  WORKBENCH 7: THE FILES PANEL                 =
+=                     6  WRITE AND REARRANGE                    =
 =================================================================
 
- In the panel (F1):
+ Ways into Insert mode:
 
-   Enter       open the file, or open and close a folder
-   Right Left  into a folder, out of it
-   n f   n d   new file, new folder
-   r           rename
-   d           delete, into the Trash
-   y           copy the path
-   O           a menu (or right click): open in a split, reveal
-               in Finder, open a terminal here, and more
+   i   a     before, after the selection
+   I   A     at the start, end of the line
+   o   O     a new line below, above
 
- The tree shows Git's status and marks files with problems.
- :toggle-git-ignored hides what Git ignores.
+ Whole lines, in Normal or Insert mode:
 
- 1. Press F1, then n f, and make junk.txt.
- 2. Press F1, select junk.txt, press r and give it a new name.
- 3. Press d, then y to move it to the Trash.
- 4. Press F1 to close the panel.
+   Cmd-/                 comment or uncomment (Ctrl-c)
+   Cmd-d                 duplicate the line
+   Option-Shift-Up Down  move the line
 
+ And in Normal mode:
 
+   >   <       indent, unindent
+   J           join the lines
+   ~           change case
+   Ctrl-a  -x  count the number under the cursor up, down
 
+ Add a drink. Open menu.py (F1, or space f and type menu):
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
+ 1. Go to the scone line. Press o, type  "tea": 2,  and press
+    Escape. Parhelion indents for you.
+ 2. Put the cursor on the 2 and press Ctrl-a. Tea is now 3.
+ 3. Press Option-Shift-Up to move tea above scone.
+ 4. Save with :w, and go back to orders.py with Cmd-[.
+ 5. In the last line, add  ("tea", 1)  to the order. Save.
 
 
 
 =================================================================
-=                     WORKBENCH 8: PROBLEMS                     =
+=                         7  MANY CURSORS                       =
 =================================================================
 
- F4 lists the errors and warnings of your open files.
+ One command can work on many places at once.
 
-   Enter   go to it              a   fix it
-   f       fix all in the file   i   ignore it
-   p       open files, or the whole project
-   e  x    ask the AI to explain it, or to fix it (Part 2)
+   C       a cursor on the line below too
+   s       select every match inside the selection
+   ,       keep one cursor only
+   &       line the cursors up in a column
 
- 1. Have greet.py open in the bottom half. Press F4.
- 2. Select the warning that os is unused and press a. Choose the
-    fix that removes the import. Type :w to save it.
- 3. Press F4 to get back into the panel. Select the error about
-    mesage and press Enter. You land on it. Leave it for now.
- 4. Press F4 until the panel closes.
+ And a few things to select:
 
- From the text: ]d and [d go to the next and previous problem,
- space k explains the symbol under the cursor, and space a lists
- the fixes for it.
+   m i f   inside this function
+   m i p   inside this paragraph
+   %       the whole file
 
+ In orders.py, total() uses the name sum, which Python already
+ has a use for. Change all three at once:
 
+ 1. Put the cursor inside total() and press m i f.
+ 2. Press s, type sum and press Enter. Three selections.
+ 3. Press c, type cost, press Escape, then , and save.
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
+ 4. Now go to the line "latte": 4, in menu.py. Press C twice,
+    then g l. Three cursors, one at the end of each line.
+ 5. Press , to drop back to one.
 
 
 
 =================================================================
-=                   WORKBENCH 9: THE TERMINAL                   =
+=                     8  PROBLEMS AND MEANING                   =
+=================================================================
+
+ A language server reads your code as you write. What it finds
+ is marked beside the line, on the tab and in the file tree.
+ (No ty or ruff yet? See BEFORE YOU START. Without them, fix
+ totl by hand in step 3: it should say total.)
+
+   ]d  [d       next, previous problem
+   space k      what is under the cursor
+   space a      fixes for it
+   g d   g r    go to the definition, list the references
+   Ctrl-o       jump back (Ctrl-i forward)
+   space r      rename a name everywhere
+   space s      the names in this file
+   Cmd-Option-l reformat the file
+
+ F4 gathers every problem in one list:
+
+   Enter  go to it              a  fix it
+   f      fix all in the file   i  ignore it
+   p      open files, or the whole project
+   e  x   ask the AI to explain or fix it (lesson 13)
+
+ 1. In orders.py, press F4. Select the line saying os is unused,
+    press a, and choose the fix that removes it.
+ 2. Press F4, select the one about totl and press Enter. You are
+    on the mistake.
+ 3. Press m i w to select the word, c, type total, Escape.
+ 4. Save, and press F4 until the panel closes.
+ 5. Put the cursor on price and press g d. You are in menu.py.
+    Press Ctrl-o to come back.
+
+
+
+=================================================================
+=                            9  RUN IT                          =
 =================================================================
 
  F3 is your own shell, inside the project. Every key goes to it,
- Escape too. It keeps running while hidden.
+ Escape too, and it keeps running while hidden.
 
- 1. Press F3.
- 2. Type python3 greet.py and press Enter. It fails on mesage.
- 3. Type git init and press Enter. The Git lessons need it.
- 4. Press F3 to come back.
+ 1. Press F3, type python3 orders.py and press Enter. You should
+    see a receipt with a total of 16.
+ 2. Press F3 again to close it.
 
- :term and a command runs that command in a terminal of its
- own. When it ends, its output stays; Up and Down scroll it and
- Enter closes it.
+ Inside the terminal:
 
- 5. Type :term git status and press Enter.
- 6. Read, press Enter, then press F3.
+   Cmd-d  Cmd-Shift-d    split to the right, or below
+   Cmd-]  Cmd-[          next and previous split
+   Cmd-w                 close this split
 
+ From the code:
 
+   Cmd-Shift-t           another terminal
+   :term-next            switch to it and back
+   :term-close           end it
+   :term python3 orders.py
+       runs one command in a terminal of its own. The output
+       stays until you press Enter.
 
-
-=================================================================
-=                WORKBENCH 10: SEVERAL TERMINALS                =
-=================================================================
-
- Inside the terminal panel:
-
-   Cmd-d         split to the right
-   Cmd-Shift-d   split below
-   Cmd-] Cmd-[   next and previous split
-   Cmd-w         close this split
-
- From the text: Cmd-Shift-t or :term-new opens another terminal,
- :term-next and :term-previous switch, :term-close ends one.
-
- 1. Press F3, then Cmd-d. Two shells, side by side.
- 2. Drag the line between them.
- 3. Press Cmd-w, then F3.
- 4. Type :term-new and press Enter. Note the names in the
-    panel's top row.
- 5. Click in your text, type :term-close and press Enter. Then
-    press F3 twice if the panel is still open.
-
- This is the place for a server, a test watcher and a shell.
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
+ 3. Try that last one.
 
 
 
 =================================================================
-=                      WORKBENCH 11: COMMIT                     =
+=                          10  COMMIT IT                        =
 =================================================================
 
- Cmd-k, or :git-commit, opens a commit message with the changed
- files listed under it.
+ The marks beside your lines show what changed. In the code:
 
-   [x]  the file goes in; change it to [ ] to leave it out
-   Amend: and Push:   change no to yes
-   Cmd-s or :w        commits
-   Cmd-w or :bc       cancels
+   ]g  [g               next, previous change
+   :reset-diff-change   put this change back
 
- 1. In the bottom half, type :git-commit and press Enter.
- 2. Press i, type  Add greet  and press Escape.
- 3. Type :w and press Enter.
+ Cmd-k, or :git-commit, opens a message with the changed files
+ listed under it. Set [x] to [ ] to leave a file out.
 
- Now change a line of greet.py. The colored mark beside it shows
- the change. ]g and [g jump between changes, and
- :reset-diff-change puts one back.
+ 1. Press Cmd-k.
+ 2. Press i, type  Fix the receipt  and press Escape.
+ 3. Type :w and press Enter. (:bc would cancel.)
 
+ F2 is lazygit, for staging, branches and stashes. All keys go
+ to it, ? lists them, and F2 hides it.
 
+ Shift-F2 is the log: branches, the commit graph, details. Tab
+ moves between columns, Enter checks out or opens, r reloads.
 
-=================================================================
-=               WORKBENCH 12: GIT AND ITS HISTORY               =
-=================================================================
+ 4. Press Shift-F2, find your commit, then Shift-F2 again.
 
- F2 is lazygit, for staging, branches, stashes and the rest. All
- keys go to it; ? lists them and F2 hides it.
-
- Shift-F2 is the log: branches, the commit graph and details.
- Tab moves between the columns, Enter checks out a branch or
- opens a commit or a changed file, r reloads.
-
- 1. Press F2. Look around, then press F2.
- 2. Press Shift-F2. Select your commit. Press Shift-F2.
-
- Without leaving your code:
-
-   :git-push         Cmd-Shift-k    push
-   :git-pull         Cmd-t          pull
-   :git-pr           write a pull request (needs gh)
-   :git-blame-line   who last changed this line
-
-
-=================================================================
-=               WORKBENCH 13: GET AROUND A PROJECT              =
-=================================================================
-
-   space f          open a file by name
-   space /          search the text of the whole project
-   space b          switch between open files
-   Cmd-[  Cmd-]     previous and next file
-   g d    g r       definition, references
-   Ctrl-o  Ctrl-i   jump back, jump forward
-   space s          symbols in this file
-   space r          rename a symbol everywhere
-
- 1. In the bottom half, press space f, type greet and press
-    Enter.
- 2. Put the cursor on greet in the last line. Press g d, then
-    Ctrl-o.
- 3. Press space /, type Hello and press Escape.
-
+   Cmd-Shift-k   push        :git-pr          pull request (gh)
+   Cmd-t         pull        :git-blame-line  who changed this
 
 
 
 =================================================================
-=                      PART 2: THE AI CHAT                      =
-=================================================================
-=                   AI CHAT 1: YOUR FIRST CHAT                  =
+=                          11  GET AROUND                       =
 =================================================================
 
- F5 is a chat with omp, a coding agent. It works in your project
- and is connected to the editor.
+   space f        open a file by name
+   space /        search the text of the whole project
+   space b        switch between open files
+   Cmd-[  Cmd-]   previous and next file
+   Cmd-w          close the file
+   Cmd-f          find in the file
+   g w            label words on screen; type a label to jump
+   Ctrl-s         remember this place for Ctrl-o
 
-   Enter       send                Shift-Enter   new line
-   Escape      stop what omp is doing
-   F5          hide the chat
-   Cmd-Shift-[ or a click: back to your text, chat left open
+ Splits, after Ctrl-w:
 
- 1. Press F5. The first time, omp asks you to sign in to a
-    provider and choose a model. /login, /model and /setup do
-    that again later.
- 2. Type  What is in this folder?  and press Enter.
- 3. Press F5.
+   v  s           split beside, split below
+   w  h j k l     go to another half
+   r              resize: h j k l, then Escape
+   q  o           close this half, close all the others
+
+ 1. Press space /, type mocha, and open one of the results.
+ 2. Press g w and jump to any word.
+
+ Markdown can be read as it looks: space m.
+
+ 3. Open README.md and press space m. Tab folds a section, q
+    goes back to the text.
+
+
+
+=================================================================
+=                         12  MAKE IT YOURS                     =
+=================================================================
+
+ Fold code to see its shape:
+
+   z a   fold or unfold the block     z M   fold everything
+   click the mark by the number       z R   unfold everything
+
+ Repeat yourself less:
+
+   .          type the last insert again
+   Q ... Q    record your keys; q plays them
+   m m        jump to the matching bracket
+   m r " '    change the quotes around the cursor to '
+   m d (      remove the brackets around the cursor
+
+ 1. In orders.py, press z M, then z R.
+ 2. Put the cursor inside "Corner Cafe", press m r " ', then u.
+
+ Themes and settings:
+
+   space t          pick a theme; Enter keeps it
+   :config-open     your settings and keys
+   :config-reload   use what you changed
+
+ 3. Press space t, press Down a few times, press Escape.
+
+ Settings live in ~/.config/parhelion/config.toml. Helix themes
+ and settings work as they are.
+
+
+
+=================================================================
+=                          13  THE AI CHAT                      =
+=================================================================
+
+ F5 is a chat with omp, a coding agent that works in your project
+ and is connected to the editor. (No omp? See BEFORE YOU START.)
+
+   Enter        send               Shift-Enter   new line
+   Escape       stop what omp is doing
+   F5           hide the chat
+   Cmd-Shift-[  or a click: back to the code, chat left open
+
+ 1. Press F5. The first time, omp asks you to sign in and choose
+    a model. /login and /model do that again later.
+ 2. Type  What does this project do?  and press Enter.
 
  With a hosted model, the code omp reads goes to that provider.
  With a model on your computer, it stays there.
 
- No model yet? Read these lessons and come back.
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-=================================================================
-=                AI CHAT 2: IT SEES WHAT YOU SEE                =
-=================================================================
+ IT SEES WHAT YOU SEE
 
  omp knows your file, cursor, selection and open files, unsaved
  edits included. So point, and say "this".
 
- 1. In the bottom half, open greet.py. Select the return line
-    with x.
- 2. Press F5 and ask:  What is wrong with this line?
+ 3. Go to orders.py, select the print line in the loop with x,
+    press F5 and ask:  What is missing from this line?
 
  It can also read the problems and your terminal, ask the
- language server, drive the debugger, open a file at a line and
- arrange the panels. Ask in your own words:
-
-   Why did the command in my terminal fail?
-   Show me where greet is used.
-   Run the tests in the terminal and fix what breaks.
+ language server, open a file at a line and arrange the panels.
 
 
+ SEND IT WHAT YOU MEAN
 
-
-=================================================================
-=                AI CHAT 3: SEND IT WHAT YOU MEAN               =
-=================================================================
-
- These put text into the chat's input. Nothing is sent until you
- press Enter. Run them by name from Find Action (Cmd-Shift-a)
- or space ?:
+ These put text into the chat. Nothing is sent until you press
+ Enter. Run them from Find Action (Cmd-Shift-a) or space ?:
 
    Send Selection to Chat   the selected text
    Send Diff to Chat        this file's uncommitted changes
@@ -541,1758 +459,48 @@
                             edit
 
  The Cmd-Shift keys listed beside these do not work yet.
-
- 1. In the bottom half, press x on a line of greet.py.
- 2. Press Cmd-Shift-a, type send selection and press Enter.
- 3. The line is in the chat. Add your question, or press
-    Cmd-Shift-[ to go back.
-
- From Problems (F4): e asks omp to explain the selected problem
- and x asks it to fix it.
+ In Problems (F4), e asks omp to explain and x to fix.
 
 
+ REVIEW ITS CHANGES
+
+ When omp edits through the editor, you see the change before it
+ happens. While the box is up it takes every key: y or Enter
+ accepts, n or Escape rejects.
+
+ 4. Ask:  Show each item's price on the receipt. Use the
+    editor's edit tool.  (omp may ask for approval first.)
+ 5. Press y. The code changes in front of you.
+ 6. Go to the code. u takes it back, U does it again. Save.
+ 7. Run it in the terminal, and commit it with Cmd-k.
 
 
+ HOW FAR TO TRUST IT
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-=================================================================
-=                 AI CHAT 4: REVIEW ITS CHANGES                 =
-=================================================================
-
- When omp edits through the editor, a box shows the change
- before it happens:
-
-   omp wants to edit greet.py
-   - ... mesage
-   + ... name
-                       y accept   n reject
-
- While it is up it takes every key: y or Enter accepts, n or
- Escape rejects.
-
- 1. Ask:  Fix mesage in greet.py with the editor's edit tool.
-    (omp may ask for its own approval first.)
- 2. Press y. The text changes in front of you.
- 3. Go to the file. u takes the change back, U does it again.
- 4. Save with :w.
-
- An accepted edit is like your own: unsaved until you or omp
- save it, and one press of u undoes it.
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-=================================================================
-=                 AI CHAT 5: HOW FAR TO TRUST IT                =
-=================================================================
-
- omp also has editing tools of its own that write to disk, and
- it can run commands. Two switches, in Find Action or space ?:
+ omp also has tools of its own that write to disk, and it can
+ run commands. Two switches, in Find Action or space ?:
 
    Toggle Review       on at start. Off: edits made through the
                        editor apply without asking.
-   Toggle Inline Edit  off at start. On: omp's own edit and write
-                       tools are shown to you first too.
-
- Both go back to these values when you quit.
+   Toggle Inline Edit  off at start. On: omp's own edit and
+                       write tools are shown to you first too.
 
  Neither covers what a shell command changes. Read the changes
- before you commit: F2, or the file list in :git-commit.
-
- To make omp ask before it runs things, see its tool approvals:
+ before you commit. To make omp ask before it runs things, see
  https://omp.sh/docs/approvals
 
 
 
 =================================================================
-=                     PART 3: MAKE IT YOURS                     =
+=                             THE END                           =
 =================================================================
-=                       YOURS 1: FOLD CODE                      =
-=================================================================
-
- A small mark beside a line number shows a block that can fold.
- Click it, or:
-
-   z a   fold or expand      z M   fold everything
-   z f   fold                z R   expand everything
-   z o   expand
-
- With Cmd: Cmd-- and Cmd-= fold and expand, and with Shift they
- do the whole file.
-
- 1. Move to the line that starts with def and press z a.
- 2. Press z a again.
-
- def greet(name):
-     message = "Hello, " + name
-     print(message)
-     return message
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-=================================================================
-=                     YOURS 2: READ MARKDOWN                    =
-=================================================================
-
- space m shows a Markdown file the way it reads, with headings,
- tables and highlighted code.
-
-   j k          move              Tab         fold this block
-   Ctrl-d u     half a page       Shift-Tab   fold everything
-   /  then n N  search            q           back to the text
-
- 1. In the bottom half, make notes.md (F1, n f).
- 2. Type a line starting with # and a few lines under it that
-    start with -. Press Escape.
- 3. Press space m. Try Tab. Press q.
-
- Try it on the README of any project.
-
-
-
-
-
-=================================================================
-=                  YOURS 3: THEMES AND SETTINGS                 =
-=================================================================
-
- space t lists the themes. The editor changes as you move
- through the list. Enter keeps a theme for next time, Escape
- goes back to yours.
-
- 1. Press space t, press Down a few times, press Escape.
-
- Settings and keys are in ~/.config/parhelion/config.toml.
-
-   :config-open     edit it
-   :config-reload   use the new settings
-
- Helix's themes and settings work as they are. A project can
- have its own settings in a .helix folder; Parhelion asks once
- whether to trust it.
-
-
-
-
-=================================================================
-=                  YOURS 4: KEYS WHILE YOU TYPE                 =
-=================================================================
-
- These work in Insert mode too:
-
-   Cmd-s                 save
-   Cmd-w                 close the file
-   Cmd-f                 find in the file
-   Cmd-/                 comment the line
-   Cmd-d                 duplicate the line
-   Option-Shift-Up Down  move the line
-   Cmd-Option-l          reformat
-   Cmd-k                 commit
-
- 1. Put the cursor on a line of greet.py in the bottom half.
- 2. Press Cmd-/ twice. Press Cmd-d, then u.
-
-
-
-
-
-=================================================================
-=                       PARTS 1 TO 3 RECAP                      =
-=================================================================
-
- * F1 to F5 and Shift-F2 open, enter and close the panels.
- * Cmd-Shift-] [ move between them, Ctrl-Shift-arrows resize.
- * space ?, Cmd-Shift-a and right click find any command.
- * space f opens a file, space / searches the project.
- * F4: a fixes, x asks the AI. F3: your shell, Cmd-d splits it.
- * :git-commit, :git-push, :git-pull, :git-pr, F2, Shift-F2.
- * F5: omp sees what you see. y accepts its change, n rejects
-   it, u undoes it.
- * space m reads Markdown, z a folds, space t picks a theme.
- * The bottom line always shows the keys where you are.
-
-
-
-
-
-
-
-
-=================================================================
-=                        PART 4: EDITING                        =
-=================================================================
-=                        WHY SELECT FIRST                       =
-=================================================================
-
- Editing is where your hands spend the day. It works as in
- Helix: you select first, then say what to do with it. w selects
- a word, d deletes what is selected. You see what will change
- before it changes, and one command can act on many selections.
-
- Give this text the whole screen. Go to the top half and press
- Ctrl-w, then o.
-
- The lessons edit this text itself, so change anything you like.
-
-
-
-
-
-
-
-=================================================================
-=                  1.1 BASIC CURSOR MOVEMENT                    =
-=================================================================
-
-          ↑
-          k       * h is on the left
-      ← h   l →   * l is on the right
-          j       * j looks like a down arrow
-          ↓
-
- The cursor can be moved using the h, j, k, l keys, as shown
- above. The cursor / arrow keys will also work, but it is faster
- to use the hjkl keys as they are closer to the other keys you
- will be using. Try moving around to get a feel for hjkl.
- Once you're ready, hold j to continue to the next lesson.
-
-
-
-
-
-
-
-=================================================================
-=                      1.2 EXITING PARHELION                      =
-=================================================================
-
- 1. Type : to enter Command mode. Your cursor will
-    move to the bottom of the screen.
- 2. q or quit, then Enter, would exit. Press Escape for now.
-
- Note: The quit command will fail if there are unsaved changes.
-       To force quit and DISCARD these changes, type q! or quit!.
-       You will learn how to save files later.
-
- To exit Command mode without entering a command, press Escape.
-
- Now, move on to the next lesson.
-
-
-
-
-
-
-
-=================================================================
-=                         1.3 DELETION                          =
-=================================================================
-
- Type the d key to delete the character under the cursor.
-
- 1. Move the cursor to the line marked '-->' below.
- 2. Move the cursor to each extra character, and type d to
-    delete it.
-
- --> Thhiss senttencee haass exxtra charracterss.
-     This sentence has extra characters.
-
- Once the sentence is correct, move on to the next lesson.
-
-
-
-
-
-
-
-
-=================================================================
-=                       1.4 INSERT MODE                         =
-=================================================================
-
- Type the i key to enter Insert mode.
-
- 1. Move the cursor to the line marked '-->' below.
- 2. Move to a place in the line which is missing text and type
-    i to enter Insert mode. Keys you type will now type text.
- 3. Enter the missing text.
- 4. Press Escape to exit Insert mode and return to Normal mode.
- 5. Repeat until the line matches the line below it.
-
- --> Th stce misg so.
-     This sentence is missing some text.
-
- Note: The status bar will display your current mode.
-       Notice that when you type i, 'NOR' changes to 'INS'.
-
-
-
-
-=================================================================
-=                       1.5 SAVING A FILE                       =
-=================================================================
-
- Type :w / :write to save a file.
-
- 1. Type :hsplit, then :open ~/ph-practice/practice.txt
- 2. Press i, type a few words and press Escape.
- 3. Type : to enter Command mode.
- 4. Type w or write, and press Enter to save the file.
- 5. Type :q to close that half and come back.
-
- You can also type wq or write-quit to save and close.
-
- Note: You can optionally enter a file path after the w / write
-       command in order to save to that path.
- Note: If there are any unsaved changes to a file, a plus [+]
-       will appear next to the file name in the status bar.
-
-
-
-
-=================================================================
-=                        CHAPTER 1 RECAP                        =
-=================================================================
-
- * Use the h,j,k,l keys to move the cursor.
-
- * Type : to enter Command mode.
-   * The q / quit and q! / quit! commands will exit Parhelion. The
-     former fails when there are unsaved changes. The latter
-     discards them.
-   * The w / write command will save the file.
-   * The wq / write-quit command will do both.
-
- * Type d to delete the character at the cursor.
-
- * Type i to enter Insert mode and type text. Press Escape to
-   return to Normal mode.
-
-
-
-
-
-=================================================================
-=                   2.1 MORE INSERT COMMANDS                    =
-=================================================================
-
- As you saw, you can type i to enter Insert mode at the current
- position of the cursor. There are a few other ways you can
- enter Insert mode at different locations.
-
- Common examples of insertion commands include:
-   i - Insert before the selection.
-   a - Insert after the selection. (a means 'append')
-   I - Insert at the start of the line.
-   A - Insert at the end of the line.
-
- 1. Move to anywhere in the line marked '-->' below.
- 2. Type A (Shift-a), your cursor will move to the end of
-    the line and you will be able to type.
- 3. Type the text necessary to match the line below.
-
- --> This sentence is miss
-     This sentence is missing some text.
-
-=================================================================
-=                      2.2 OPENING LINES                        =
-=================================================================
-
- Type o to add a newline and insert below the cursor.
- Type O to add a newline and insert above the cursor.
-
- 1. Move the cursor to the line marked '-->' below.
- 2. Type o to open a line below and type your answer.
-
- --> What is the best editor?
-
-
-
-
-
-
-
-
-
-
-
-=================================================================
-=                        CHAPTER 2 RECAP                        =
-=================================================================
-
- * Type a to append to the selection.
-
- * Type I to enter Insert mode at the first non-whitespace
-   character at the start of a line.
-
- * Type A to enter Insert mode at the end of a line.
-
- * Use o and O to open lines below and above the cursor respectively.
-
-
-
-
-
-
-
-
-
-
-=================================================================
-=                  3.1 MOTIONS AND SELECTIONS                   =
-=================================================================
-
- Type w to select forward until the next word.
-
- The d key doesn't actually delete the character at the cursor,
- it deletes all selected text. Your cursor is like a
- single-character selection.
-
- 1. Move the cursor to the line marked '-->' below.
- 2. Move to the beginning of a word that needs to be deleted.
- 3. Type w to select until the beginning of the next word.
- 4. Type d to delete the selection.
- 5. Repeat for all extra words in the line.
-
- --> This sentence pencil has vacuum extra words in the it.
-     This sentence has extra words in it.
-
-
-
-
-=================================================================
-=                     3.2 MORE MOTIONS                          =
-=================================================================
-
- As you saw, typing w moves the cursor forward until the start
- of the next word, selecting the text traversed. This is useful
- for moving around text and for selecting text to operate on.
-
- Some common motions include:
-   w - Move forward to before the beginning of the next word.
-   e - Move forward to the end of the current word.
-   b - Move backward to the beginning of the current word.
-
- To select the word under cursor, combine e and b.
-
- 1. Move the cursor to the line marked '-->' below.
- 2. Move to a 'd' letter.
- 3. Type e to select a half of the word.
- 4. Type b to select the rest.
-
---> The Middle Kingdom.
-
-=================================================================
-=                     3.3 WORDS AND words                       =
-=================================================================
-
- The w,e,b motions also have counterparts - W,E,B - which
- traverse WORDS instead of words. WORDS are only separated by
- whitespace, whereas words can be separated by other characters
- in addition to whitespace.
-
- 1. Move the cursor to the beginning of the line marked with '-->'.
- 2. Type w repeatedly to select individual words until you
-    reach the end of the line.
- 3. Note that 'one-of-a-kind' required 7 keystrokes to be
-    traversed. '"modal"' required 3 keystrokes.
- 4. Move the cursor back to beginning of the line marked '-->'.
- 5. Type W repeatedly to select individual WORDS.
- 6. Note that 'one-of-a-kind' and '"modal"' have been selected
-    both with one keystroke each.
-
---> Parhelion is a one-of-a-kind "modal" text editor
-
-
-=================================================================
-=                    3.4 THE CHANGE COMMAND                     =
-=================================================================
-
- Type c to change the current selection.
-
- The change command deletes the current selection and enters
- Insert mode, so it is a very common shorthand for di.
-
- 1. Move the cursor to the line marked '-->' below.
- 2. Move to the start of an incorrect word and type e to
-    select it.
- 3. Type c to delete the word and enter Insert mode.
- 4. Type the correct word.
- 5. Repeat until the line matches the line below it.
-
- --> This paper has heavy words behind it.
-     This sentence has incorrect words in it.
-
-
-
-
-=================================================================
-=                   3.5 COUNTS WITH MOTIONS                     =
-=================================================================
-
- Type a number before a motion to repeat it that many times.
-
- 1. Move the cursor to the line marked '-->' below.
- 2. Type 2w to move 2 words forward.
- 3. Type 3e to move to the end of the third word forward.
- 4. Type 2b to move 2 words backwards.
- 5. Try the above with different numbers.
-
- --> This is just a line with words you can move around in.
-
-
-
-
-
-
-
-
-
-=================================================================
-=                    3.6 SELECT / EXTEND MODE                   =
-=================================================================
-
- Type v to enter Select mode.
- Type v again or Escape to return to Normal mode
- In Select mode every movement will extend the selection, as
- opposed to replacing it.
-
- 1. Move the cursor to the line marked '-->' below.
- 2. Move to the F of FOO and type v2w to select the two words.
- 3. Type d to remove the two words. Notice d returns you to
-    Normal mode.
- 4. Move to the B of BAZ and repeat the sequence to delete them.
-
- --> Remove the FOO BAR distracting words BAZ BIZ from this line.
-
-
-
-
-
-
-=================================================================
-=                     3.7 SELECTING LINES                       =
-=================================================================
-
- Type x to select a whole line. Type x again to select the next.
-
- 1. Move the cursor to the second line marked '-->' below.
- 2. Type x to select the line, and d to delete it.
- 3. Move to the fourth line.
- 4. Type x twice or type 2x to select 2 lines, and d to delete.
-
- --> 1) Roses are red,
- --> 2) Mud is fun,
- --> 3) Violets are blue,
- --> 4) I have a car,
- --> 5) Clocks tell time,
- --> 6) Sugar is sweet,
- --> 7) And so are you.
-
- Note: X works similarly to x although it doesn't extend to
-       subsequent lines. X on an empty line does nothing.
-
-=================================================================
-=                   3.8 COLLAPSING SELECTIONS                   =
-=================================================================
-
- Type ; to collapse selections to single cursors.
-
- Sometimes, you want to deselect without having to move the
- cursor(s). This can be done using the ; key.
-
- 1. Move the cursor to the line marked '-->' below.
- 2. Use the motions you have learned to move around the line,
-    and try using ; to deselect the text after it is selected
-    by the motions.
-
- --> This is an error-free line with words to move around in.
-
- Note: This works the same in Select mode.
- Note: Another related command is Alt-; which flips the direction
-       of the selection (flips the selection's cursor and anchor).
-
-
-
-=================================================================
-=                        CHAPTER 3 RECAP                        =
-=================================================================
-
- * Type w to select forward until the next word.
-   * Type e to select to the end of the current word.
-   * Type b to select backward to the start of the current word.
-   * Use uppercase counterparts, W,E,B, to traverse WORDS.
-
- * Type d to delete the entire selection.
-   * Type c to delete the selection and enter Insert mode.
-
- * Type a number before a motion to repeat it that many times.
-
- * Type v to enter Select mode, where all motions extend the
-   selection.
-
- * Type x to select the entire current line. Type x again to
-   select the next line.
-
- * Type semicolon ( ; ) to collapse selection.
-
-=================================================================
-=                         4.1 UNDOING                           =
-=================================================================
-
- Type u to undo. Type U to redo.
-
- 1. Move the cursor to the line marked '-->' below.
- 2. Move to the first error, and type d to delete it.
- 3. Type u to undo your deletion.
- 4. Fix all the errors on the line.
- 5. Type u several times to undo your fixes.
- 6. Type U (Shift-u) several times to redo your fixes.
-
- --> Fiix the errors on thhis line and reeplace them witth undo.
-
-
-
-
-
-
-
-
-=================================================================
-=                 4.2 COPYING AND PASTING TEXT                  =
-=================================================================
-
- Type y to yank (copy) the selection.
- Type p to paste the yanked selection after the cursor.
- Type P to paste the yanked text before the cursor.
-
- 1. Move the cursor to the line marked '-->' below.
-    Make sure your cursor is on the "b" of banana.
- 2. Type w to select "banana" and y to yank it.
- 3. Move to the space between "2" and "3" and type p to paste.
- 4. Repeat between "3" and "4".
-
- --> 1 banana 2 3 4
-     1 banana 2 banana 3 banana 4
-
- Note: Whenever you delete or change text, Parhelion will copy
-       the altered text. Use Alt-d / Alt-c instead to avoid this.
- Note: Parhelion doesn't share the system clipboard by default.
-       Type Space + y / p to yank / paste on the system clipboard.
-
-=================================================================
-=                     4.3 SEARCHING IN FILE                     =
-=================================================================
-
- Type / to search forward in file, Enter to confirm search.
- Type n to go to the next search match.
- Type N to go to the previous search match.
-
- 1. Type / and type in a common word, like 'banana'.
- 2. Press Enter to confirm the search.
- 3. Use n and N to cycle through the matches.
-
- Searching uses regular expressions, allowing you to target more
- complex expressions, which you'll learn about in the lesson on
- the select command.
-
- Note: To search backwards, type ? (Shift-/).
- Note: Unlike Vim, ? doesn't change the search direction.
-       N always goes backwards and n always goes forwards.
-
-
-
-=================================================================
-=                        CHAPTER 4 RECAP                        =
-=================================================================
-
- * Type u to undo. Type U to redo.
-
- * Type y to yank (copy) text and p to paste.
-   * Use Space + y and Space + p to yank / paste on the system
-     clipboard.
-
- * Type / to search forward in file, and ? to search backwards.
-   * Use n and N to cycle through search matches.
-
-
-
-
-
-
-
-
-
-
-=================================================================
-=                     5.1 MULTIPLE CURSORS                      =
-=================================================================
-
- Type C to duplicate the cursor to the next suitable line.
-
- 1. Move the cursor to the first line marked '-->' below. Place
-    the cursor somewhere past the '-->'.
- 2. Type C to duplicate the cursor to the next suitable line.
-    Notice how it skips the line in the middle. Keys you type
-    will now affect both cursors.
- 3. Use Insert mode to correct the lines. The two cursors will
-    fix both lines simultaneously.
- 4. Type , to remove the first cursor.
-
- --> Fix th two nes at same ime.
- -->
- --> Fix th two nes at same ime.
-     Fix these two lines at the same time.
-
- Note: Press Alt-C to do the same above the cursor.
-
-=================================================================
-=                    5.2 THE SELECT COMMAND                     =
-=================================================================
-
- Type s to select matches in the selection.
-
- 1. Move the cursor to the line marked '-->' below.
- 2. Type x to select the line.
- 3. Type s. A prompt will appear.
- 4. Type 'apples' and press Enter. Both occurrences of
-    'apples' in the line will be selected.
- 5. You can now type c and change 'apples' to something else,
-    like 'oranges'.
- 6. Press Escape to exit Insert mode.
- 7. Type , to remove the second cursor.
-
- --> I like to eat apples since my favorite fruit is apples.
-     I like to eat oranges since my favorite fruit is oranges.
-
-
-
-
-=================================================================
-=                    5.3 SELECTING VIA REGEX                    =
-=================================================================
-
- Like searching, the select command selects regular expressions,
- not just exact matches.
-
- 1. Move the cursor to the line marked '-->' below.
- 2. Select the line with x and then type s.
- 3. Type '  +' to select any amount of consecutive spaces >1,
-    then press Enter.
- 4. Type c and change the matches to single spaces.
-
- --> This  sentence has   some      extra spaces.
-     This sentence has some extra spaces.
-
- Note: If you want to perform find-and-replace, the select
-       command is the way to do it. Select the text you want
-       to replace in — type % to select the whole file — and
-       then perform the steps explained above.
-
-
-=================================================================
-=                      5.4 ALIGN SELECTIONS                     =
-=================================================================
-
- Type & to align the contents of the selections.
-
- 1. Move the cursor to the first line marked '-->' below. Place
-    the cursor on the whitespace just after the arrow.
- 2. Type C four times or 4C.
- 3. Type W to select the numbers and brackets.
- 4. Type & to align the words.
-
- --> 97) lorem
- --> 98) ipsum
- --> 99) dolor
- --> 100) sit
- --> 101) amet
-
- Note: & only cares about the alignment of the "head" of the
-       selections - the end that moves. The other end is called
-       the "anchor".
-
-=================================================================
-=                 5.5 SPLIT SELECTION INTO LINES                =
-=================================================================
-
- Press Alt-s to split the selection(s) on newlines.
-
- 1. Move the cursor to the first row of the table below.
- 2. Select the entire table with 6x.
- 3. Press Alt-s to split into selections at each line.
- 4. Align the table with &.
-
-    | FRUIT   | AMOUNT |
-    |---------|--------|
- | Apples  | 8      |
-    | Bananas | 6      |
-  | Oranges | 3      |
-     | Donuts  | 4      |
-
- Note: On macOS, you may need to configure your terminal to use
-       Option as Alt (e.g. macos-option-as-alt = left).
-       This is also true for future Alt- commands.
-
-=================================================================
-=                        CHAPTER 5 RECAP                        =
-=================================================================
-
- * Type C to duplicate the cursor to the next suitable line
-   and Alt-C for previous suitable line.
-
- * Type s to select all instances of a regex pattern inside
-   the current selection.
-
- * Type & to align selections.
-
- * Press Alt-s to split the selection into lines.
-
-
-
-
-
-
-
-
-
-=================================================================
-=                 6.1 SELECTING TO A CHARACTER                  =
-=================================================================
-
- Type f<ch> to select up to and including (find) a character.
- Type t<ch> to do the same, but not including (till) a character.
- Type uppercase F / T to do the same backwards.
-
- 1. Move the cursor to the line marked '-->' below. Place the
-    cursor on the first dash.
- 2. Type f[ to select to the square bracket.
- 3. Type d to delete your selection.
- 4. Go to the end of the line and repeat with F].
- 5. Move to the second line marked '-->', just after the arrow.
- 6. Use t and T to delete the dashes around the sentence.
-
- --> -----[Free this sentence of its brackets!]-----
- --> ------Free this sentence of its dashes!------
-
- Note: Unlike Vim, Parhelion doesn't limit these commands to
-       the current line. It searches for the character in the file.
-
-=================================================================
-=                    6.2 THE REPLACE COMMAND                    =
-=================================================================
-
- Type r<ch> to replace all selected characters with <ch>.
-
- 1. Move to the second line of the table, place the cursor on the
-    first =.
- 2. Type t| (Shift-\) to select the = separator.
- 3. Type r- to replace the separator with dashes.
-
-
- | Month | Days |
- |=======|------|
- | Jan   | 31   |
- | Feb   | 28   |
- | Mar   | 31   |
- | ...   | ...  |
-
-
-
-
-=================================================================
-=                         6.3 REPETITION                        =
-=================================================================
-
- Type . to repeat the last insert command.
- Press Alt-. to repeat the last f / t selection.
-
- 1. Move the cursor to the line marked '-->' below.
- 2. Make a change, insertion or appendage and repeat it with . .
- 3. Try using Alt-. with f and t, to select multiple sentences
-    for instance.
-
- --> This is some text for you to repeat things. You can repeat
-     insertions like changing words, or repeat selections like
-     f / t.
-
-
-
-
-
-
-
-=================================================================
-=                        CHAPTER 6 RECAP                        =
-=================================================================
-
- * Type f / F to extend selection up to & including a character.
-   * Type t / T to extend selection until a character.
-
- * Type r to replace selected characters.
-
- * Type . to repeat the last insertion.
-   * Press Alt-. to repeat the last f / t selection.
-
-
-
-
-
-
-
-
-
-
-
-=================================================================
-=                  7.1 REPLACE WITH YANKED TEXT                 =
-=================================================================
-
- Type R to replace the selection with previously yanked text.
-
- 1. Move the cursor to the line marked '-->' below.
- 2. Type w to select "watermelons" and then y to yank it.
- 3. Select "oranges" with w.
- 4. Type R to replace "oranges" with "watermelons".
-
-
- --> I like watermelons because oranges are refreshing.
-     I like watermelons because watermelons are refreshing.
-
-
-
-
-
-
-
-
-=================================================================
-=                       7.2 JOINING LINES                       =
-=================================================================
-
- Type J to join together lines in selection.
-
- 1. Move the cursor to the line marked '-->' below.
- 2. Type x four times or 4x to select all four lines.
- 3. Type J to join the lines together.
-
- --> This sentence
-is spilling over
-onto other
-lines.
-
-     This sentence is spilling over onto other lines.
-
-
-
-
-
-
-=================================================================
-=                      7.3 INDENTING LINES                      =
-=================================================================
-
- Type > to indent a line and < to unindent it.
-
- 1. Move the cursor to the line marked '-->' below.
- 2. Move down to the second line and type > to indent it.
- 3. Move to the third line and type < to unindent it.
-
- --> These lines
-    are indented
-         very poorly.
-
-     These lines
-     are indented
-     much better.
-
-
-
-
-
-=================================================================
-=               7.4 INCREMENTING AND DECREMENTING               =
-=================================================================
-
- Press Ctrl-a to increment the number under selection.
- Press Ctrl-x to decrement the number under selection.
-
- 1. Move the cursor to the third line marked '-->' below.
- 2. Move the cursor onto the number 2, then press Ctrl-a.
- 3. Move onto the number 3 on the next line and press Ctrl-a.
- 4. Move onto the number 6 on the last line and press Ctrl-x.
-
- --> 1) First point.
- --> 2) Added point.
- --> 2) Next point.
- --> 3) Another point.
- --> 6) Last point.
-
-
-
-
-
-=================================================================
-=                        CHAPTER 7 RECAP                        =
-=================================================================
-
- * Type R to replace the selection with yanked text.
-
- * Type J to join lines in selection.
-
- * Type > and < to indent / unindent lines.
-
- * Press Ctrl-a to increment the selected number.
-   * Press Ctrl-x to decrement the selected number.
-
-
-
-
-
-
-
-
-
-
-=================================================================
-=                         8.1 REGISTERS                         =
-=================================================================
-
- Registers are containers identified by a character for storing
- things like yanked text. Registers are also used to store the
- most recent search term as well as macros, which you'll learn
- about in the next section.
-
- Type "<ch> to select register <ch>.
-
- 1. Move the cursor to the line marked '-->' below.
- 2. Type w to select "watermelons" and yank with y.
- 3. Type w to select "bananas".
- 4. Change to register b with "b and yank with y.
- 5. Select "mangoes" and type R to replace it with "watermelons".
- 6. Select "pineapples" then type "b R to replace with "bananas".
-
- --> I like watermelons and bananas because my favorite fruits
-     are mangoes and pineapples.
-
-
-=================================================================
-=                          8.2 MACROS                           =
-=================================================================
-
- Macros are a way to record a set of actions you want to repeat.
- You can also record macros to a specific register (default @).
- Type Q to start recording a macro - you should see a popup at
- the bottom of your screen. Type Q again to stop recording.
- Type q to repeat the macro from register @ (the default).
-
- 1. Move the cursor to the first line marked '-->' below.
-    Ensure your cursor is on the '>' of the arrow.
- 2. Type Q to start recording.
- 3. Edit the line to look like the bottom one.
- 4. Exit insert and type Q again to stop recording.
- 5. Move to the line below and put your cursor on '>' again.
- 6. Type q to repeat the macro.
-
- --> ... sentence doesn't have its first and last ... .
- --> ... sentence doesn't have its first and last ... .
-     This sentence doesn't have its first and last word.
-
-=================================================================
-=                        CHAPTER 8 RECAP                        =
-=================================================================
-
- * Type " to select a different register.
-
- * Type Q to start and stop recording a macro to a register,
-   the default being @.
-
- * Type q to replay a macro from @ or the selected register.
-
-
-
-
-
-
-
-
-
-
-
-
-=================================================================
-=                  9.1 SEARCHING FOR SELECTIONS                 =
-=================================================================
-
- The most recent search with / is stored in register /.
- n and N both refer to register /, this means we can set that
- register without having to type in a search.
-
- Type * to copy the selection into register /, setting the search
- term to the selection. This copies the primary selection, which
- you will learn about in the section on cycling selections.
-
- 1. Move the cursor to the line marked '-->' below.
- 2. Select "horse" with e and type *.
- 3. Use n and N to jump between the instances of "horse".
-
- --> A horse is a horse, of course, of course,
- --> And no one can talk to a horse of course.
-
- Note: * is like a shorthand for "/y as all it really does is
-       copy the selection into the / register.
-
-=================================================================
-=           9.2 ADDING SELECTION ON NEXT SEARCH MATCH           =
-=================================================================
-
- A property of Select mode (v) when using n and N is that instead
- of moving the selection to the next match, it adds a new
- selection on each match.
-
- 1. Move the cursor to the line marked '-->' below.
- 2. Select the first "bat" and type * to set it to search.
- 3. Type v to enter Select mode.
- 4. Type n to select the other "bat".
- 5. Use c (or r after selecting the "b"s) to change the "bat"s to
-    "cat".
-
- --> Everybody wants to be a bat,
- --> because a cat's the only bat
- --> who knows where it's at.
-
-
-
-
-=================================================================
-=                     9.3 USING THE JUMPLIST                    =
-=================================================================
-
- Parhelion can keep track of "jumps" which are big movements,
- like searching or jumping to the definition of a function in code. It
- stores these in what's called the jumplist.
-
- Press Ctrl-s to manually save your current position to
- the jumplist.
-
- Press Ctrl-i ("in") and Ctrl-o ("out") to move forward and
- backwards in the jumplist respectively.
-
- 1. Press Ctrl-s somewhere.
- 2. Move far away in the file.
- 3. Press Ctrl-o (just once!) to come back to where you saved.
-
-
-
-
-
-=================================================================
-=             9.4 JUMP WITH TWO-CHARACTER LABELS                =
-=================================================================
-
- Type gw to enable the 2-character labels. The start of each word
- will be replaced by 2 highlighted characters. Type any sequence
- of 2 highlighted characters to jump to the corresponding label,
- or use ESC to drop the labels.
-
- The 2-character labels allow you to quickly jump to any location
- in the viewable selection.
-
- 1. Move the cursor to the start of the line marked '-->' below.
- 2. Press gw to enable the 2-character labels, and then the two
-    characters that replace the two letters 'he' at the start of
-    'here' to jump to the corresponding word.
-
- --> This is just a simple line of text.
-     There may be many such lines
-     But you really want to jump here!
-     This is fast with the 2-character labels.
-
-=================================================================
-=                        CHAPTER 9 RECAP                        =
-=================================================================
-
- * Type * to set the search register to the primary selection.
-
- * Type n / N in Select mode to add selections on each search
-   match.
-
- * Press Ctrl-s to save position to the jumplist.
-   * Press Ctrl-i and Ctrl-o to go forward and backward in the
-     jumplist.
-
- * Type gw to enable 2-character labels, and any 2 characters to
-   jump to the corresponding label, or ESC to drop the labels.
-
-
-
-
-
-
-
-=================================================================
-=             10.1 CYCLING AND REMOVING SELECTIONS              =
-=================================================================
-
- Type ) and ( to cycle the primary selection forward and backward
- through selections respectively.
-
- Press Alt-, to remove the primary selection.
-
- 1. Move the cursor to the line marked '-->' below.
- 2. Select both lines with xx or 2x.
- 3. Type s to select, type "would" and enter.
- 4. Use ( and ) to cycle the primary selection and deselect
-    the second "would" with Alt-, .
- 5. Type c "wood" to change the remaining "would"s to "wood".
-
- --> How much would would a wouldchuck chuck
- --> if a wouldchuck could chuck would?
-
- Note: The primary selection can be hard to see in some themes.
-       Check the status bar (bottom right) for the active index.
-
-=================================================================
-=             10.2 CYCLING THE CONTENT OF SELECTIONS            =
-=================================================================
-
- Press Alt-) and Alt-( to cycle the content of the selections
- forward and backward respectively.
-
- 1. Move the cursor to the line marked '-->' below.
- 2. Select both lines with xx or 2x.
- 3. Type s to select, type "through|water|know" and enter.
- 4. Use Alt-( and Alt-) to cycle the content of the selections.
-
- --> Jumping through the water,
- --> daring to know.
-
-
-
-
-
-
-
-
-=================================================================
-=                     10.3 CHANGING CASE                        =
-=================================================================
-
- Type ~ to switch the case of all selected letters.
- Type ` to set all selected letters to lowercase.
- Press Alt-` to set all selected letters to uppercase.
-
- 1. Move the cursor to the first line marked '-->' below.
- 2. Select each wrongly capitalised or lowercase letter
-    and type ~ over them.
- 3. Move to the second line marked '-->'.
- 4. Type x to select the line.
- 5. Type ` to change the line to lowercase.
- 6. Move to the third line marked '-->'.
- 7. Type x to select the line.
- 8. Press Alt-` to change the line to uppercase.
-
- --> thIs sENtencE hAs MIS-cApitalIsed leTTerS.
- --> this SENTENCE SHOULD all be in LOWERCASE.
- --> THIS sentence should ALL BE IN uppercase!
-
-=================================================================
-=                   10.4 SPLITTING SELECTIONS                   =
-=================================================================
-
- Type S to split each selection on a regex pattern.
-
- 1. Move the cursor to the line under ---.
- 2. Type xx / 2x to select the lines.
- 3. Type S then \. |! Enter (note the spaces after . and !).
-    This effectively splits the selection into sentences at each
-    dot or exclamation mark.
- 4. Press Alt-; to reverse the selections.
- 5. Type ; to reduce selections to a single character - the first
-    letter of each sentence.
- 6. Press Alt-` to convert all selected letters to uppercase.
-
----
-these are sentences. some sentences don't start with uppercase
-letters! that is not good grammar. you can fix this.
-
-
-
-=================================================================
-=                        CHAPTER 10 RECAP                       =
-=================================================================
-
- * Use ) and ( to cycle the primary selection back and forward
-   through selections respectively.
-   * Press Alt-, to remove the primary selection.
-   * Press Alt-) and Alt-( to cycle the content of the selections.
-
- * Type ~ to alternate case of selected letters.
-   * Use ` and Alt-` to set the case of selected letters to
-     lower and upper respectively.
-
- * Type S to split selections on regex.
-
-
-
-
-
-
-
-
-=================================================================
-=                     11.1 COMMENTING A LINE                    =
-=================================================================
-
- Press Ctrl-c to comment the line under your cursor.
- To uncomment the line, press Ctrl-c again.
-
- 1. Move your cursor to the line marked '-->' below.
- 2. Now comment the line marked with '-->'.
- 3. Now try uncommenting the line.
-
- --> Comment me please
-
-
-
-
-
-
-
-
-
-
-=================================================================
-=                 11.2 COMMENTING MULTIPLE LINES                =
-=================================================================
-
- Using the selections and multi-cursor functionality, you can
- comment multiple lines as long as they are under the selection or
- cursors. To uncomment the lines, press Ctrl-c again.
-
- 1. Move your cursor to the line marked with '-->' below.
- 2. Now try to select or add more cursors to the other lines marked
-    with '-->'.
- 3. Comment those lines.
- 4. Uncomment those lines.
-
- --> What are you doing?!
- --> Stop commenting me!
- --> AAAAaargh!!!
- --> Enough! Uncomment me now!
-
- Note: If there are only some commented lines under selections or
- multiple cursors, they won't be uncommented but commented again.
-
-=================================================================
-=                       CHAPTER 11 RECAP                        =
-=================================================================
-
- * Use Ctrl-c to comment a line under your cursor. Press Ctrl-c
-   again to uncomment.
- * To comment multiple lines, use the selections or multi-cursors
-   before typing Ctrl-c. Press Ctrl-c again to uncomment.
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-=================================================================
-=                   12.1 USING MATCH MODE JUMP                  =
-=================================================================
-
- To switch to match mode from normal mode, type m. This feature
- is particularly useful for handling bracket pairs and their
- contents.
-
- There are several actions that can be performed in match mode,
- as indicated by the help pop-up. To jump to a matching bracket pair,
- simply press mm. For example on the lines below (starting with
- -->), move the cursor in normal mode to (, and then press mm to jump
- to the matching ). You can do the same on the line below: for example
- move to ], and press mm to jump to [ .
-
- --> you can (jump between matching parentheses)
- --> or between matching [ square brackets ]
- --> now { you know the drill: this works with brackets too }
-
-
-
-
-=================================================================
-=              12.2 USING MATCH MODE SELECT INSIDE              =
-=================================================================
-
- Match mode also lets you select the "inside" content between a
- pair of brackets or other delimiters. In the lines below:
-
- - move to the --> line, put your cursor in normal mode at any
- location between the parentheses, for example at 'x', and press
- mi( or mi) to select the whole content inside the parentheses
- (parentheses excluded). As usual, you can then do anything you want
- with the selection (for example, press c to change it)
-
- --> outside and (inside x parentheses) - and outside again
-
- Test below that you can do the same with [], or {}, or with
- nested combinations of these (this will act on the immediately
- surrounding matching pair). This also works with "" and similar
-
- --> test [ with square brackets ] !
- --> try ( with nested [ pairs of ( parentheses) and "brackets" ])
-
-=================================================================
-=               12.3 USING MATCH MODE SELECT AROUND             =
-=================================================================
-
- You can also select the "around" content, i.e. both the inside
- content and the delimiters themselves, by using the ma select.
- For example, move to the line under, move your cursor in normal
- mode to any position between the (), and select the content of
- the (), including the surrounding (), by typing ma( or ma). As
- usual, you can do anything you want with the selection, for
- example delete it all with ma(d .
-
- --> you ( select x around ) to include delimiters in the select
-
- This naturally works with other delimiters too:
-
- --> try [ with 'square' brackets ] too!
-
-
-
-
-
-=================================================================
-=                12.4 USING MATCH MODE SURROUND                 =
-=================================================================
-
- The match mode can also be used to add surrounding around the
- current selection. For example, move to the line below, then:
-  * i) select the "select all of this" line segment (for example,
- move in normal mode the cursor to the start of select, then enter
- selection mode with v , then select the 4 next words with 4e ),
-  * ii) press ms( or ms) to surround the selection with a pair of
- parentheses.
-
- --> so, select all of this, and surround it with ()
-
- You can do the same with other delimiters: for example, ms' on
- WORD below to surround it with a pair of ''. You can try also
- with adding a surrounding pair of "", or {}, or [].
-
- --> surround this WORD !
-
-
-
-=================================================================
-=              12.5 USING MATCH MODE DELETE SURROUND            =
-=================================================================
-
- You can delete surrounding pair of delimiters with the md
- command. On the line below, move the cursor anywhere
- within the pair of (), for example to the 'x', then from there,
- in normal mode, press md( or md) to delete the surrounding
- pair of parentheses.
-
- --> delete (the x pair of parentheses) from within!
-
- You can naturally delete other kinds of surroundings:
-
- --> delete (nested [delimiters]): "this" will delete the nearest
- matching surrounding pair.
- --> delete "layers "of" quote marks" too: this will delete the
- nearest previous and following quote marks
-
- Trying to delete nonexistent surrounding delimiters prints an error
- at the bottom bar and does nothing.
-
-=================================================================
-=             12.6 USING MATCH MODE REPLACE SURROUND            =
-=================================================================
-
- You can replace surrounding pairs of delimiters with the mr
- command. On the line below, move the cursor to
- anywhere within the pair of (), for example on the 'x', then in
- normal mode, press mr([ to replace the pair of () with a pair
- of [].
-
- --> replace the (pair from x within), with something else
-
- This command will act on the closest enclosing pair, so you
- can try replacing different surrounding in the following:
-
- --> some (nested surroundings [can be replaced])
- --> this "works with 'other surroundings' too"
-
- You can try to replace a nonexistent pair: this will show
- an error warning at the bottom bar and do nothing.
-
-
-=================================================================
-=                       CHAPTER 12 RECAP                        =
-=================================================================
-
- You can enter the match mode with the m key; this will show the
- actions available in a popup. This will allow you to:
-  * jump to matching pair of delimiters with mm (you must have a
-  delimiter belonging to a pair under your cursor)
-  * select inside a pair of delimiters surrounding your cursor
-  (i.e. select the content but not the delimiters) with mi(
-  and similar
-  * select around a pair of delimiters surrounding your cursor
-  (i.e. select the content and the delimiters) with ma( and
-  similar
-  * delete surrounding delimiters with md( and similar
-  * add surrounding delimiters around the selection with ms(
-  * replace a pair of delimiters surrounding your selection with
-  mr([ to replace for example surrounding () with []
-
-
-
-
-=================================================================
-=                CHAPTER 13.1 CREATE NEW SPLIT                  =
-=================================================================
-
- In Normal mode, press Ctrl-w to open the Window menu, which displays
- a list of available commands.
-
- To open a new empty buffer in a vertical split on the right half
- of your current window, use Ctrl-w nv (i.e., press Ctrl
- and w simultaneously, then press n, followed by v). Your current
- window will now split in 2 vertically. A new empty buffer split
- will appear on the right half and your cursor will jump to the
- new vertical split.
-
- To create a new empty buffer in a horizontal split, press
- Ctrl-w ns. This action divides your current window into two
- horizontally, creates a new buffer, and moves your cursor to the
- new horizontal split.
-
-
-
-
-=================================================================
-=                CHAPTER 13.2 MOVE BETWEEN SPLITS               =
-=================================================================
-
- Use Ctrl-w k to move to the split above your current split. Use
- Ctrl-w j to move to the split below. Use Ctrl-w h to move to
- the split on the left and Ctrl-w l to move to the split on the
- right. To navigate to the next split (in the order they were
- opened), press Ctrl-w w.
-
- You can now do whatever you want in your new buffers and splits.
- Once you are done with using your new buffer split,
- you can close it with Ctrl-w q . Move to the bottom right split
- with Ctrl-w l then Ctrl-w j, then press Ctrl-w q to close this
- specific split.
 
- You can also close all splits except the current one with Ctrl-w o .
- Open a third vertical split with Ctrl-w nv , then move to the
- leftmost split with Ctrl-w h twice, then from inside the split on
- the left press Ctrl-w o to close all except this split.
-
-
-=================================================================
-=               CHAPTER 13.3 SPLIT CURRENT BUFFER               =
-=================================================================
-
- Use Ctrl-w s to split the view of the current buffer horizontally
- and Ctrl-w v to split it vertically with the buffer opened in both
- splits.
-
- Close extra splits with Ctrl-w o to return to a single window view.
-
-
-
-
-
-
-
-
-
-
-
-
-
-=================================================================
-=               CHAPTER 13.4 USE COMMANDS TO SPLIT              =
-=================================================================
-
- The :vsplit (or :vs for short) and :hsplit (or :hs) commands can
- also be used to split a specific buffer vertically or horizontally.
- For example, enter the command:
-
- :vs something
-
- to open a new vertical split named "something" to the right. Here,
- "something" is not an existing file, so a new buffer with this name
- will open; however, you can replace "something" with any file name
- to open it in a new buffer. Similarly, you can enter the command:
-
- :hs some_more
-
- to open a new buffer named "some_more" in the lower half.
- "some_more" could be any file or path to open this specific file
- or path instead of a new empty buffer.
-
-
-=================================================================
-=                  CHAPTER 13.5 SWAPPING SPLITS                 =
-=================================================================
-
- Open a split on the right with :vs hello1 and then a split below
- with :hs hello2.
-
- From hello2, press Ctrl-w K to swap it with the split above. Now
- hello2 is at the top while hello1 is at the bottom.
-
- Still from hello2, press Ctrl-w H to swap with the split on the
- left: now hello2 is on the left and the tutor is on the top
- right. After Ctrl-w you can use HJKL to swap with the buffer
- on the left / below / above / on the right.
-
- Move back to the tutor split, and press Ctrl-w o to only keep
- this split.
-
-
-
-
-
-=================================================================
-=                CHAPTER 13.6 TRANSPOSE SPLITS                  =
-=================================================================
-
- Open a split on the right with :vs hello1 and then a split below
- with :hs hello2.
-
- Move to the tutor split, then press Ctrl-w t to transpose the
- vertical split opened from this window: now, hello1 and
- hello2 are below, rather than to the right of, the tutor. Press
- Ctrl-w t again to transpose back.
-
- Move to the hello1 split, then press Ctrl-w t to transpose the
- horizontal split that was opened from this window: now hello2
- is on the right, rather than below, hello1. Press Ctrl-w t to
- transpose back.
-
- Move back to the tutor split and press Ctrl-w o to close all but
- the tutor window.
-
-
-
-=================================================================
-=             CHAPTER 13.7 OPEN SPLIT FROM FILEPICKER           =
-=================================================================
-
- Splits can also be opened directly from the file picker. Press
- space f to open the file picker. From there, you can type in text
- to perform file lookup with fuzzy matching, and use the arrows
- up and down to move the selected file (indicated by the > symbol).
- If you want to exit the file picker, press Escape.
-
- Select any file you like in the file picker. You could open it in
- the current view by pressing enter (do not do this at present).
- But you can also open it in a new split. Press Ctrl-v to open
- the selected file in a new vertical split. Press space f again,
- select any file you want, and press Ctrl-s to open it in a
- horizontal split.
-
- Move back to the tutor split, and press Ctrl-w o to close all
- splits except this one.
-
-
-
-=================================================================
-=                        CHAPTER 13 RECAP                       =
-=================================================================
-
- Splits can be used to display either the same buffer several times
- or several buffers. To access the main windows and splits commands,
- press Ctrl-w . You can move between splits with Ctrl-w hjkl ,
- you can close a split with Ctrl-w q , and you can close all but
- the present split with Ctrl-w o .
-
- Splits can also be opened by using the :vs FILENAME and
- :hs FILENAME commands.
-
- Splits can also be used directly from the file pickers, by using
- Ctrl-v to open the file selected in a new vertical split, and
- Ctrl-s in a horizontal split.
-
-
-=================================================================
-=                            THE END                            =
-=================================================================
+ That is Parhelion. When you are stuck, press Escape, then
+ space ? or Cmd-Shift-a, and read the bottom line.
 
- That was the tutorial. Type :qa! and press Enter to leave, then
- try it on a project of your own:  ph .
+ Type :qa! and press Enter to quit. For your own project:
 
- Parhelion's documentation, with every key:
- https://mechanical-dance.github.io/parhelion/docs/
+   cd your-project && ph
 
- Helix's documentation, for more about editing:
- https://docs.helix-editor.com/
+ More at https://mechanical-dance.github.io/parhelion/docs/
 
- You can delete ~/ph-practice.

@@ -31,6 +31,7 @@ pub mod panel;
 mod problems;
 mod scan;
 mod toggles;
+pub mod tutor;
 #[cfg(feature = "integration")]
 pub use scan::set_project;
 pub mod state;

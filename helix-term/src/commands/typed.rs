@@ -2297,7 +2297,7 @@ fn tutor(cx: &mut compositor::Context, _args: Args, event: PromptEvent) -> anyho
         return Ok(());
     }
 
-    let path = helix_loader::runtime_file(Path::new("tutor"));
+    let path = crate::ide::tutor::write()?; // ph:
     cx.editor.open(&path, Action::Replace)?;
     // Unset path to prevent accidentally saving to the original tutor file.
     doc_mut!(cx.editor).set_path(None);

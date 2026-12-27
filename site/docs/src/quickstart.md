@@ -25,7 +25,7 @@ ph .
 
 The project tree opens on the left. Language servers start on their own, and the status bar shows their progress. If the project has its own `.helix/` settings, Parhelion asks once whether to trust them.
 
-To learn by doing, run `ph --tutor` in an empty folder. It is a text you edit as you read it: Parhelion's panels and AI chat first, then Helix's editing keys. Its exercises make files and a Git repository there; what you type into the tutorial itself isn't saved.
+To learn by doing, run `ph --tutor`, from any folder. It shows what still needs installing and opens a small practice project, made new each time, so your own files are left alone. The lessons go from editing, with the panels around it, to the AI chat.
 
 ## 3. Edit
 

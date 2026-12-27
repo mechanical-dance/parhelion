@@ -32,7 +32,6 @@ use crate::{
 use log::{debug, error, info, warn};
 use std::{
     io::{stdin, IsTerminal},
-    path::Path,
     sync::Arc,
 };
 
@@ -167,7 +166,7 @@ impl Application {
         let jobs = Jobs::new();
 
         if args.load_tutor {
-            let path = helix_loader::runtime_file(Path::new("tutor"));
+            let path = crate::ide::tutor::write()?; // ph:
             editor.open(&path, Action::VerticalSplit)?;
             // Unset path to prevent accidentally saving to the original tutor file.
             doc_mut!(editor).set_path(None);

@@ -115,6 +115,16 @@ FLAGS:
         return Ok(1);
     }
 
+    // ph: the tutorial works on a project of its own, so nobody has to make one.
+    if args.load_tutor {
+        match helix_term::ide::tutor::practice() {
+            Ok(dir) => {
+                helix_stdx::env::set_current_working_dir(dir)?;
+            }
+            Err(err) => log::warn!("no practice project for the tutorial: {err}"),
+        }
+    }
+
     let config = match Config::load_default() {
         Ok(config) => config,
         Err(ConfigLoadError::Error(err)) if err.kind() == std::io::ErrorKind::NotFound => {
