@@ -42,8 +42,11 @@
     7  Write and rearrange       14  The AI chat (optional)
 
  Short on time? Do 1, 2, 6 and 11: you end with a working
- receipt, committed. No git? Stop after 2. No python3? Skip the
- steps that run the receipt.
+ receipt, committed.
+
+ Something missing above? No python3: skip the steps that run
+ the receipt. No git: skip lesson 11. No lazygit: only F2 is
+ gone. Lesson 9 needs ruff and ty, lesson 14 needs omp.
 
 
 
@@ -82,15 +85,18 @@
     beside this text. (Narrow screen? Use :hsplit orders.py.)
 
  Keys go to whatever has focus. Click a half to use it, or press
- Ctrl-w and then w to cross over.
+ Ctrl-w and then w to cross over. To read on, click this text,
+ in the [scratch] tab.
 
  2. Press F3. This is a terminal inside the project. Type
     python3 orders.py and press Enter. The last line says that
     totl is not defined.
- 3. Press F3 again to hide the terminal.
- 4. In orders.py, type /totl and press Enter. Just totl should
-    be highlighted.
- 5. Press c, type total, press Escape. Type :w and Enter to save.
+ 3. Press F3 again to hide the terminal. While you are in it,
+    what you type goes to the shell, Escape too.
+ 4. Click in orders.py. Type /totl and press Enter. The search
+    selects what it found: just totl should be highlighted.
+ 5. c replaces what is selected. Press c, type total, press
+    Escape. Type :w and Enter to save.
  6. Press F3, run it again, then press F3 to come back.
 
  The last line now reads  total: 13.00 . The cafe's name still
@@ -207,6 +213,8 @@
  3. "Corner Cafe" is printed twice. Type /Corner and Enter, then
     x. One whole print line should be highlighted. Press d.
  4. Press u, then U. Then type :w and press Enter.
+ 5. Press F3 and run python3 orders.py: Corner Cafe prints once,
+    and the total is still 13.00. F3 hides it.
 
  The colored marks beside the lines are your changes since the
  last commit.
@@ -313,8 +321,9 @@
  Steps 1 and 2 need ruff, step 3 needs ty. Without one, skip its
  steps (see BEFORE YOU START).
 
- 1. In orders.py, press F4. Move down to the line about os,
-    press a, and choose the fix that removes it.
+ 1. In orders.py, press F4. Wait for the line about os to show,
+    move down to it, press a, and choose the fix that removes
+    it.
  2. Save with :w, and press F4 until the panel closes. The line
     import os is gone.
  3. In total(), put the cursor on price and press g d. You are
@@ -351,7 +360,7 @@
  2. Press F3 to hide it.
  3. Type :term python3 orders.py and press Enter. This runs one
     command in a terminal of its own. Press Enter to close it,
-    and you are back in the editor.
+    then F3 to hide your shell, which shows again.
 
  Inside the terminal:
 
@@ -374,14 +383,14 @@
  The marks beside your lines show what changed. Commit it, and
  check what went in.
 
- 1. Save your files. Press Cmd-k. A message opens with the
-    changed files listed under it.
+ 1. Save your files. Type :git-commit and press Enter (the key
+    is Cmd-k). A message opens with the changed files under it.
  2. [x] means the file goes in. Keep it on orders.py, and on
     menu.py if you added tea. To leave another out, put the
     cursor on its x, press r, then Space.
  3. Press g g, then i. Type  Fix the receipt  and press Escape.
- 4. Type :w and press Enter. Here that makes the commit.
-    (To cancel instead: :bc.)
+ 4. Type :w and press Enter. Here that makes the commit, on this
+    computer only: nothing is pushed. (To cancel instead: :bc.)
  5. Press Shift-F2 for the log. Find Fix the receipt and check
     that its details list the files you meant.
  6. Press Shift-F2 to close the log.
@@ -522,8 +531,9 @@
  1. Leave Toggle Review on. Ask:  Make that change with the
     editor's edit tool only. Keep the total as it is.
     (omp may ask for approval first.)
- 2. Read the change. Press y only if it does that and no more.
-    Otherwise press n and say what was wrong.
+ 2. Read the change. Press y only if it adds the price of one to
+    each item (mocha 5, not 10) and no more. Otherwise press n
+    and say what was wrong.
  3. Save with :w, then run orders.py in the terminal. Each item
     shows its price, and the total is the same as before.
  4. If it is right, commit it with Cmd-k.
