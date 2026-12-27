@@ -145,7 +145,11 @@ export default function (pi: ExtensionAPI) {
 	});
 	if (!SOCKET) return;
 
-	pi.registerTool({
+	// omp makes extension tools shell commands unless they are essential, and lists those only in
+	// its own system prompt. With a SYSTEM.md the agent would never be told about them.
+	const tool: typeof pi.registerTool = t => pi.registerTool({ ...t, loadMode: "essential" });
+
+	tool({
 		name: "ph_state",
 		label: "Parhelion: state",
 		description:
@@ -157,7 +161,7 @@ export default function (pi: ExtensionAPI) {
 		},
 	});
 
-	pi.registerTool({
+	tool({
 		name: "ph_read",
 		label: "Parhelion: read buffer",
 		description:
@@ -173,7 +177,7 @@ export default function (pi: ExtensionAPI) {
 		},
 	});
 
-	pi.registerTool({
+	tool({
 		name: "ph_edit",
 		label: "Parhelion: edit buffer",
 		description:
@@ -200,7 +204,7 @@ export default function (pi: ExtensionAPI) {
 		},
 	});
 
-	pi.registerTool({
+	tool({
 		name: "ph_save",
 		label: "Parhelion: save buffer",
 		description: "Write a buffer open in Parhelion to disk. Empty path for the focused file.",
@@ -211,7 +215,7 @@ export default function (pi: ExtensionAPI) {
 		},
 	});
 
-	pi.registerTool({
+	tool({
 		name: "ph_open",
 		label: "Parhelion: open file",
 		description: "Show a file in the Parhelion editor with the cursor at a 1-based line and column, to point the user at code.",
@@ -226,7 +230,7 @@ export default function (pi: ExtensionAPI) {
 		},
 	});
 
-	pi.registerTool({
+	tool({
 		name: "ph_panel",
 		label: "Parhelion: panels",
 		description:
@@ -242,7 +246,7 @@ export default function (pi: ExtensionAPI) {
 		},
 	});
 
-	pi.registerTool({
+	tool({
 		name: "ph_diagnostics",
 		label: "Parhelion: diagnostics",
 		description:
@@ -256,7 +260,7 @@ export default function (pi: ExtensionAPI) {
 		},
 	});
 
-	pi.registerTool({
+	tool({
 		name: "ph_terminal",
 		label: "Parhelion: terminal",
 		description:
@@ -271,7 +275,7 @@ export default function (pi: ExtensionAPI) {
 		},
 	});
 
-	pi.registerTool({
+	tool({
 		name: "ph_debug",
 		label: "Parhelion: debugger",
 		description:
@@ -285,7 +289,7 @@ export default function (pi: ExtensionAPI) {
 		},
 	});
 
-	pi.registerTool({
+	tool({
 		name: "ph_lsp",
 		label: "Parhelion: language server",
 		description:
@@ -300,7 +304,7 @@ export default function (pi: ExtensionAPI) {
 		},
 	});
 
-	pi.registerTool({
+	tool({
 		name: "ph_changes",
 		label: "Parhelion: changes",
 		description: "Files this turn changed, with what changed.",
@@ -311,7 +315,7 @@ export default function (pi: ExtensionAPI) {
 		},
 	});
 
-	pi.registerTool({
+	tool({
 		name: "ph_undo",
 		label: "Parhelion: undo turn",
 		description: "Restore every file this turn changed, as it was before the turn.",
