@@ -1,19 +1,19 @@
 
-                    ▗▄▛▘                     ▝▙
-                  ▄█▀                         ▝▜▄
-                ▗█▛                             ▜▙
-               ▟█▀                               █▙
-              ▟█▛             ▌                  ▝█▌
-             ▗██            ▗▟█▄▖                 ██
-            ▗▟█▙          ▗██████▙                ▐█▖
-           ███████       ██████████▌              ▐█▌
-            ▝▜█▛          ▝██████▛                ▟█▌
-             ▝██            ▝▜█▀▘                 ██
-              ▜█▙             ▌                 ▗▟█▛
-               ▜█▙                            ▀████▙
-                ▝█▙▖                           ▐█████▖
-                  ▀▜▙▖                         ▐▀
-                    ▝▀▚▖
+                      ▗▄▞▀                     ▝▙▖
+                    ▄▟▛▘                         ▜▄
+                  ▗█▛▘                            ▜▙
+                 ▗█▛                               ▜▙
+                ▗█▛             ▄                  ▝█▙
+                ██▘           ▗▄█▄▖                 ▜█▖
+              ▗▟██▖          ▟█████▙                ▐█▌
+             ███████       ▐█████████▌              ▐█▌
+              ▝▜██▘          ▜█████▛                ▐█▌
+                ██▖           ▝▀█▀▘                 ██▘
+                ▝█▙             ▀                  ▟██
+                 ▝█▙                            ▝█████
+                  ▝▜▙▖                           ▝█████▖
+                    ▝▜▙▖                          ▛▘
+                       ▀▜▄
 
                █▀█ ▄▀█ █▀█ █ █ █▀▀ █   █ █▀█ █▄ █
                █▀▀ █▀█ █▀▄ █▀█ ██▄ █▄▄ █ █▄█ █ ▀█
@@ -23,7 +23,7 @@
 =                        BEFORE YOU START                       =
 =================================================================
 
- Parhelion works with these. This is what you have:
+ Parhelion works best with these integrated tools:
 
 {{setup}}
 
@@ -49,8 +49,10 @@
 =                        1  MOVE AND TYPE                       =
 =================================================================
 
- The editor has modes. You start in Normal mode, where keys are
- commands; the corner at the bottom left says NOR.
+ Parhelion is based around a modal editor: what a key does
+ depends on the mode. You start in Normal mode, where keys are
+ commands. You can check your current mode in the status bar
+ beneath the editor: NOR is Normal, INS is Insert.
 
    h j k l     move left, down, up, right (arrows work too)
    i           Insert mode (INS): now keys type text
@@ -67,16 +69,19 @@
 =                    2  THE CODE AND ITS FILES                  =
 =================================================================
 
- Put the code beside this text, so you can read and work at the
- same time:
+ So far only this tutorial is open. Your practice project is a
+ small program that prints a cafe's receipt. This lesson opens
+ it and shows you how to manage its files.
+
+ First split the editor, so this text stays in view:
 
  1. Type :vsplit and press Enter. (On a narrow screen, use
     :hsplit, which puts one half above the other.)
  2. Press Ctrl-w and then w to cross to the other half.
  3. Press F1. The project's files open. Press Enter on
     orders.py.
- 4. Press F1 twice: once to go back into the files, once to
-    close them.
+ 4. F1 moves you into an open panel, and closes the panel you
+    are in. So press F1 twice: into the files, then close them.
 
  Read on in one half and work in the other. A file opens in the
  half you were last in. If you lose this text, type :tutor.
@@ -92,10 +97,11 @@
    r   d   y      rename, delete to the Trash, copy the path
    O              a menu: open in a split, show in Finder...
 
- 5. Press F1, then n f, and make scratch.txt.
- 6. Press F1, select scratch.txt, press d and then y.
- 7. Press F1 to close the panel, and open orders.py again from
-    its tab.
+ 5. Press F1, then n f. Type notes.txt and press Enter.
+ 6. Press F1, select notes.txt, press d, type y, press Enter.
+ 7. Press F1 to close the panel, then click the orders.py tab.
+
+ The tab named [scratch] is this tutorial.
 
 
 
@@ -139,7 +145,8 @@
 =                      4  MOVE THROUGH CODE                     =
 =================================================================
 
- All of these are in Normal mode. Try each in orders.py.
+ Arrows get you anywhere, but slowly. These Normal mode keys
+ jump by words, lines and matches. Try each in orders.py.
 
    w  b  e        next word, back a word, end of word
    W  B  E        the same, counting only spaces as breaks
@@ -155,7 +162,7 @@
 
  1. Go to the top with g g. Search for Cafe and press n a few
     times.
- 2. Press :14 Enter, then g l, then g h.
+ 2. Press :13 Enter, then g l, then g h.
 
  Notice that moving with w or f also selects what you cross.
  That is the next lesson.
@@ -182,8 +189,8 @@
 
  In orders.py:
 
- 1. The first line says "an an". Put the cursor on the second
-    "an" with w, so it is selected, and press d.
+ 1. The first line says "an an". Press g g, then w until the
+    second "an" is lit, and press d.
  2. "Corner Cafe" is printed twice. Go to one of those lines and
     press x, then d.
  3. Press u, then U. Then save with :w (or Cmd-s).
@@ -197,6 +204,9 @@
 =                     6  WRITE AND REARRANGE                    =
 =================================================================
 
+ Changing code is more than typing. Here are quicker ways to
+ start typing, and keys that work on whole lines.
+
  Ways into Insert mode:
 
    i   a     before, after the selection
@@ -205,7 +215,7 @@
 
  Whole lines, in Normal or Insert mode:
 
-   Cmd-/                 comment or uncomment (Ctrl-c)
+   Cmd-/  or Ctrl-c      comment or uncomment
    Cmd-d                 duplicate the line
    Option-Shift-Up Down  move the line
 
@@ -214,13 +224,19 @@
    >   <       indent, unindent
    J           join the lines
    ~           change case
-   Ctrl-a  -x  count the number under the cursor up, down
+   Ctrl-a      add one to the number under the cursor
+   Ctrl-x      take one away
 
  Add a drink. Open menu.py (F1, or space f and type menu):
 
- 1. Go to the scone line. Press o, type  "tea": 2,  and press
-    Escape. Parhelion indents for you.
- 2. Put the cursor on the 2 and press Ctrl-a. Tea is now 3.
+ 1. Type /scone and press Enter to reach that line. Press o,
+    type the next line, comma included, and press Escape.
+    Parhelion indents for you.
+
+        "tea": 2,
+
+ 2. Press h until the cursor is on the 2, then press Ctrl-a.
+    Tea now costs 3.
  3. Press Option-Shift-Up to move tea above scone.
  4. Save with :w, and go back to orders.py with Cmd-[.
  5. In the last line, add  ("tea", 1)  to the order. Save.
@@ -282,14 +298,14 @@
    p      open files, or the whole project
    e  x   ask the AI to explain or fix it (lesson 13)
 
- 1. In orders.py, press F4. Select the line saying os is unused,
-    press a, and choose the fix that removes it.
+ 1. In orders.py, press F4. Select the line about os, press a,
+    and choose the fix that removes it.
  2. Press F4, select the one about totl and press Enter. You are
     on the mistake.
  3. Press m i w to select the word, c, type total, Escape.
  4. Save, and press F4 until the panel closes.
- 5. Put the cursor on price and press g d. You are in menu.py.
-    Press Ctrl-o to come back.
+ 5. In total(), put the cursor on price and press g d. You are
+    in menu.py, where it is defined. Ctrl-o takes you back.
 
 
 
@@ -297,11 +313,12 @@
 =                            9  RUN IT                          =
 =================================================================
 
- F3 is your own shell, inside the project. Every key goes to it,
- Escape too, and it keeps running while hidden.
+ The code is fixed, so run it. F3 is your own shell, inside the
+ project. Every key goes to it, Escape too, and it keeps running
+ while hidden.
 
  1. Press F3, type python3 orders.py and press Enter. You should
-    see a receipt with a total of 16.
+    see a receipt. With the tea from lesson 6, the total is 16.
  2. Press F3 again to close it.
 
  Inside the terminal:
@@ -337,7 +354,8 @@
 
  1. Press Cmd-k.
  2. Press i, type  Fix the receipt  and press Escape.
- 3. Type :w and press Enter. (:bc would cancel.)
+ 3. Type :w and press Enter, or press Cmd-s. (To cancel instead:
+    :bc or Cmd-w.)
 
  F2 is lazygit, for staging, branches and stashes. All keys go
  to it, ? lists them, and F2 hides it.
@@ -356,13 +374,16 @@
 =                          11  GET AROUND                       =
 =================================================================
 
+ In a real project you rarely walk the file tree. Jump to a file
+ by its name, or to a line by its words.
+
    space f        open a file by name
    space /        search the text of the whole project
    space b        switch between open files
    Cmd-[  Cmd-]   previous and next file
    Cmd-w          close the file
    Cmd-f          find in the file
-   g w            label words on screen; type a label to jump
+   g w            label words; type a label to jump (or Escape)
    Ctrl-s         remember this place for Ctrl-o
 
  Splits, after Ctrl-w:
@@ -386,6 +407,9 @@
 =                         12  MAKE IT YOURS                     =
 =================================================================
 
+ Last, before the AI: hide what you are not reading, repeat what
+ you type often, and choose how Parhelion looks.
+
  Fold code to see its shape:
 
    z a   fold or unfold the block     z M   fold everything
@@ -397,10 +421,11 @@
    Q ... Q    record your keys; q plays them
    m m        jump to the matching bracket
    m r " '    change the quotes around the cursor to '
-   m d (      remove the brackets around the cursor
+   m d (      remove the ( ) around the cursor
 
  1. In orders.py, press z M, then z R.
- 2. Put the cursor inside "Corner Cafe", press m r " ', then u.
+ 2. Put the cursor inside "Corner Cafe". Press m r, then " (the
+    old quote), then ' (the new one). Press u to undo.
 
  Themes and settings:
 
@@ -450,7 +475,7 @@
  SEND IT WHAT YOU MEAN
 
  These put text into the chat. Nothing is sent until you press
- Enter. Run them from Find Action (Cmd-Shift-a) or space ?:
+ Enter. Run them from Find Action (Cmd-Shift-a) or space ? :
 
    Send Selection to Chat   the selected text
    Send Diff to Chat        this file's uncommitted changes
@@ -478,7 +503,8 @@
  HOW FAR TO TRUST IT
 
  omp also has tools of its own that write to disk, and it can
- run commands. Two switches, in Find Action or space ?:
+ run commands. Two switches limit this. Find them with Find
+ Action or space ? :
 
    Toggle Review       on at start. Off: edits made through the
                        editor apply without asking.
