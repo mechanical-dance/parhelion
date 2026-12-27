@@ -111,6 +111,12 @@ fn setup() -> String {
         ),
         (which("git"), "git", "commits and the log", vec![]),
         (
+            which("python3"),
+            "python3",
+            "running the receipt",
+            vec!["see https://www.python.org/downloads/".into()],
+        ),
+        (
             which("ty") && which("ruff"),
             "ty, ruff",
             "problems in Python",

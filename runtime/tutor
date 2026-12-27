@@ -1,19 +1,16 @@
+ The Parhelion tutorial. Press j or the Down arrow to read on.
 
-                      ▗▄▞▀                     ▝▙▖
-                    ▄▟▛▘                         ▜▄
-                  ▗█▛▘                            ▜▙
-                 ▗█▛                               ▜▙
-                ▗█▛             ▄                  ▝█▙
-                ██▘           ▗▄█▄▖                 ▜█▖
-              ▗▟██▖          ▟█████▙                ▐█▌
-             ███████       ▐█████████▌              ▐█▌
-              ▝▜██▘          ▜█████▛                ▐█▌
-                ██▖           ▝▀█▀▘                 ██▘
-                ▝█▙             ▀                  ▟██
-                 ▝█▙                            ▝█████
-                  ▝▜▙▖                           ▝█████▖
-                    ▝▜▙▖                          ▛▘
-                       ▀▜▄
+                          ▄▖         ▗▄
+                       ▗▟▛▘           ▝▜▙▖
+                      ▟█▘               ▝█▙
+                     ▟█▘        ▄        ▝█▙
+                    ▗█▛       ▄▟█▙▄       ▜█▖
+                   ▐███▌     ▐█████▌     ▐███▌
+                    ▝█▙       ▀▜█▛▀       ▟█▘
+                     ▜█▖        ▀        ▗█▛
+                      ▜█▖               ▗█▛
+                       ▝▜▙▖           ▗▟▛▘
+                          ▀▀         ▀▀
 
                █▀█ ▄▀█ █▀█ █ █ █▀▀ █   █ █▀█ █▄ █
                █▀▀ █▀█ █▀▄ █▀█ ██▄ █▄▄ █ █▄█ █ ▀█
@@ -23,25 +20,22 @@
 =                        BEFORE YOU START                       =
 =================================================================
 
+ g g means press g twice. Ctrl-d means hold Ctrl and press d.
+ The bottom line of the screen lists keys that work where you are.
+
  Parhelion works best with these integrated tools:
 
 {{setup}}
 
 {{project}}
 
- To read on, hold j. Ctrl-d goes half a page, and the mouse
- wheel scrolls too. The bottom line of the screen always lists
- the keys that work where you are.
-
-    1  Move and type              8  Problems and meaning
-    2  The code and its files     9  Run it
-    3  The panels around it      10  Commit it
-    4  Move through code         11  Get around
-    5  Select, then act          12  Make it yours
-    6  Write and rearrange       13  The AI chat
-    7  Many cursors
-
- To jump to a lesson, type /^= +7 and press Enter.
+    1  Move and type              8  Many cursors
+    2  Fix it and run it          9  Problems and meaning
+    3  Manage files              10  Terminals
+    4  The panels around it      11  Commit it
+    5  Move through code         12  Get around
+    6  Select, then act          13  Make it yours
+    7  Write and rearrange       14  The AI chat (optional)
 
 
 
@@ -54,40 +48,65 @@
  commands. You can check your current mode in the status bar
  beneath the editor: NOR is Normal, INS is Insert.
 
-   h j k l     move left, down, up, right (arrows work too)
-   i           Insert mode (INS): now keys type text
-   Escape      back to Normal. When in doubt, press it.
-   u   U       undo, redo
-   :           run a command by name, such as :w to save
-
  1. Press i, type your name, press Escape.
  2. Press u. It is gone. Press U, then u again.
 
+   h j k l     move left, down, up, right (arrows work too)
+   i           Insert mode (INS): now keys type text
+   Escape      back to Normal
+   u   U       undo, redo
+   :           run a command by name, such as :w to save
+
 
 
 =================================================================
-=                    2  THE CODE AND ITS FILES                  =
+=                       2  FIX IT AND RUN IT                    =
 =================================================================
 
- So far only this tutorial is open. Your practice project is a
- small program that prints a cafe's receipt. This lesson opens
- it and shows you how to manage its files.
+ Your practice project is a small program that prints a cafe's
+ receipt. It does not run yet. Get it working first.
 
  First split the editor, so this text stays in view:
 
  1. Type :vsplit and press Enter. (On a narrow screen, use
     :hsplit, which puts one half above the other.)
  2. Press Ctrl-w and then w to cross to the other half.
- 3. Press F1. The project's files open. Press Enter on
-    orders.py.
- 4. F1 moves you into an open panel, and closes the panel you
-    are in. So press F1 twice: into the files, then close them.
+ 3. Press F1 for the project's files. Press Enter on orders.py.
 
- Read on in one half and work in the other. A file opens in the
- half you were last in. If you lose this text, type :tutor.
+ Keys go to whatever has focus: one half, or a panel. Before a
+ code command, click in orders.py and check that its status bar
+ says NOR. Ctrl-w then w switches halves without the mouse.
+ If you lose this text, type :tutor in the editor.
 
- orders.py is on a tab at the top. It has mistakes on purpose,
- and you will fix them all.
+ 4. Press F3. This is a terminal inside the project. Type
+    python3 orders.py and press Enter. The last line says that
+    totl is not defined.
+ 5. Press F3 again to hide the terminal.
+ 6. Click in orders.py. Type /totl and press Enter.
+ 7. Press m i w to select the word, then c. Type total and
+    press Escape.
+ 8. Type :w and press Enter to save.
+ 9. Press F3, run it again, then press F3 to come back.
+
+ The last line now reads  total: 13.00 . The cafe's name still
+ prints twice; you will fix that in lesson 6.
+
+
+
+=================================================================
+=                         3  MANAGE FILES                       =
+=================================================================
+
+ F1 opens the Files panel, or moves you into it. Pressed while
+ you are in it, F1 closes it.
+
+ 1. Press F1 until the panel has focus. Press n, then f. Type
+    notes.txt and press Enter.
+ 2. Press F1, select notes.txt, press d, type y, press Enter.
+ 3. Press F1 to close the panel, then click the orders.py tab.
+
+ A file opens in the half you were last in. The tab named
+ [scratch] is this tutorial.
 
  In the Files panel:
 
@@ -97,38 +116,32 @@
    r   d   y      rename, delete to the Trash, copy the path
    O              a menu: open in a split, show in Finder...
 
- 5. Press F1, then n f. Type notes.txt and press Enter.
- 6. Press F1, select notes.txt, press d, type y, press Enter.
- 7. Press F1 to close the panel, then click the orders.py tab.
-
- The tab named [scratch] is this tutorial.
-
 
 
 =================================================================
-=                     3  THE PANELS AROUND IT                   =
+=                     4  THE PANELS AROUND IT                   =
 =================================================================
 
- Around your code are panels, each with a key:
-
-   F1  Files       F3  Terminal    F5        AI Chat
-   F2  Git         F4  Problems    Shift-F2  Git log
-
- The key opens a closed panel, moves you into an open one, and
- closes the one you are in.
-
-   Click              go to a panel, or back to the text
-   Cmd-Shift-] [      next and previous panel
-   Ctrl-Shift-arrows  move the edge of the panel you are in
-   drag a border      the same, with the mouse
+ Around your code are panels, each with a key. A key opens its
+ panel, moves you into an open one, and closes the one you are in.
 
  1. Press F4. Problems opens below. Press Escape: the panel
     stays and you are back in the code.
  2. Press Cmd-Shift-] until the light is on Problems, then
     Ctrl-Shift-Up a few times.
  3. Press F4 to close it.
+ 4. Press space ?, type fold, and press Escape.
+ 5. Right click a word in orders.py. Press Escape.
 
  Parhelion remembers the panels and their sizes per project.
+
+   F1  Files       F3  Terminal    F5        AI Chat
+   F2  Git         F4  Problems    Shift-F2  Git log
+
+   Click              go to a panel, or back to the text
+   Cmd-Shift-] [      next and previous panel
+   Ctrl-Shift-arrows  move the edge of the panel you are in
+   drag a border      the same, with the mouse
 
  You never need to memorise a command:
 
@@ -136,17 +149,20 @@
    Cmd-Shift-a    Find Action: the same, by plain names
    right click    a menu for code, a file, a tab, a problem
 
- 4. Press space ?, type fold, and press Escape.
- 5. Right click a word in orders.py. Press Escape.
-
 
 
 =================================================================
-=                      4  MOVE THROUGH CODE                     =
+=                      5  MOVE THROUGH CODE                     =
 =================================================================
 
- Arrows get you anywhere, but slowly. These Normal mode keys
- jump by words, lines and matches. Try each in orders.py.
+ Arrows get you anywhere, but slowly. Normal mode can jump by
+ words, lines and matches. In orders.py:
+
+ 1. Go to the top with g g. Type /Cafe, press Enter, then press
+    n a few times.
+ 2. Type :13 and press Enter, then g l, then g h.
+
+ Now try the rest:
 
    w  b  e        next word, back a word, end of word
    W  B  E        the same, counting only spaces as breaks
@@ -160,20 +176,31 @@
    /mocha Enter   search; n is the next match, N the previous
    *              search for what is selected
 
- 1. Go to the top with g g. Search for Cafe and press n a few
-    times.
- 2. Press :13 Enter, then g l, then g h.
-
  Notice that moving with w or f also selects what you cross.
  That is the next lesson.
 
 
 
 =================================================================
-=                       5  SELECT, THEN ACT                     =
+=                       6  SELECT, THEN ACT                     =
 =================================================================
 
  You select first and see it, then say what to do with it.
+
+ In orders.py:
+
+ 1. The first line says "an an". Press g g, then w until the
+    second "an" is lit, and press d. The line should read:
+
+        """Adds up an order and prints the receipt."""
+
+    One space between "up" and "an"? If not, press u and retry.
+ 2. "Corner Cafe" is printed twice. Go to one of those lines and
+    press x, then d. One should be left.
+ 3. Press u, then U. Then type :w and press Enter.
+
+ The colored marks beside the lines are your changes since the
+ last commit.
 
    x       select the line; again takes the next one
    w  e    select a word
@@ -187,25 +214,35 @@
    R       replace the selection with what you copied
    space y / space p    the system clipboard
 
- In orders.py:
-
- 1. The first line says "an an". Press g g, then w until the
-    second "an" is lit, and press d.
- 2. "Corner Cafe" is printed twice. Go to one of those lines and
-    press x, then d.
- 3. Press u, then U. Then save with :w (or Cmd-s).
-
- The colored marks beside the lines are your changes since the
- last commit.
-
 
 
 =================================================================
-=                     6  WRITE AND REARRANGE                    =
+=                     7  WRITE AND REARRANGE                    =
 =================================================================
 
- Changing code is more than typing. Here are quicker ways to
- start typing, and keys that work on whole lines.
+ Changing code is more than typing. Add a drink to the menu.
+ Open menu.py (F1, or space f and type menu), then:
+
+ 1. Type /scone and press Enter to reach that line. Press o,
+    type the next line, comma included, and press Escape.
+    Parhelion indents for you.
+
+        "tea": 2,
+
+ 2. Press h until the cursor is on the 2, then press Ctrl-a.
+    Tea now costs 3.
+ 3. Press Option-Shift-Up to move tea above scone. You should see:
+
+        "mocha": 5,
+        "tea": 3,
+        "scone": 3,
+
+ 4. Type :w and press Enter. Go back to orders.py with Cmd-[.
+ 5. Add tea to the order. Make the last line exactly this:
+
+    receipt([("mocha", 2), ("scone", 1), ("tea", 1)])
+
+ 6. Type :w and press Enter.
 
  Ways into Insert mode:
 
@@ -227,60 +264,47 @@
    Ctrl-a      add one to the number under the cursor
    Ctrl-x      take one away
 
- Add a drink. Open menu.py (F1, or space f and type menu):
-
- 1. Type /scone and press Enter to reach that line. Press o,
-    type the next line, comma included, and press Escape.
-    Parhelion indents for you.
-
-        "tea": 2,
-
- 2. Press h until the cursor is on the 2, then press Ctrl-a.
-    Tea now costs 3.
- 3. Press Option-Shift-Up to move tea above scone.
- 4. Save with :w, and go back to orders.py with Cmd-[.
- 5. In the last line, add  ("tea", 1)  to the order. Save.
-
 
 
 =================================================================
-=                         7  MANY CURSORS                       =
+=                         8  MANY CURSORS                       =
 =================================================================
 
- One command can work on many places at once.
+ One command can work on many places at once. In orders.py,
+ total() uses the name sum, which Python already has a use for.
+ Change all three at once:
+
+ 1. Put the cursor inside total() and press m i f.
+ 2. Press s, type sum and press Enter. Three selections.
+ 3. Press c, type cost, press Escape, then , and save with :w.
+ 4. In menu.py, go to the line "latte": 4, and press C twice,
+    then g l. Three cursors, one at the end of each line.
+ 5. Press , to drop back to one.
 
    C       a cursor on the line below too
    s       select every match inside the selection
    ,       keep one cursor only
    &       line the cursors up in a column
 
- And a few things to select:
-
-   m i f   inside this function
-   m i p   inside this paragraph
-   %       the whole file
-
- In orders.py, total() uses the name sum, which Python already
- has a use for. Change all three at once:
-
- 1. Put the cursor inside total() and press m i f.
- 2. Press s, type sum and press Enter. Three selections.
- 3. Press c, type cost, press Escape, then , and save.
-
- 4. Now go to the line "latte": 4, in menu.py. Press C twice,
-    then g l. Three cursors, one at the end of each line.
- 5. Press , to drop back to one.
+   m i f   select inside this function
+   m i p   select inside this paragraph
+   %       select the whole file
 
 
 
 =================================================================
-=                     8  PROBLEMS AND MEANING                   =
+=                     9  PROBLEMS AND MEANING                   =
 =================================================================
 
  A language server reads your code as you write. What it finds
  is marked beside the line, on the tab and in the file tree.
- (No ty or ruff yet? See BEFORE YOU START. Without them, fix
- totl by hand in step 3: it should say total.)
+ No ty or ruff (see BEFORE YOU START)? Skip this lesson.
+
+ 1. In orders.py, press F4. Select the line about os, press a,
+    and choose the fix that removes it.
+ 2. Save with :w, and press F4 until the panel closes.
+ 3. In total(), put the cursor on price and press g d. You are
+    in menu.py, where it is defined. Ctrl-o takes you back.
 
    ]d  [d       next, previous problem
    space k      what is under the cursor
@@ -296,30 +320,23 @@
    Enter  go to it              a  fix it
    f      fix all in the file   i  ignore it
    p      open files, or the whole project
-   e  x   ask the AI to explain or fix it (lesson 13)
-
- 1. In orders.py, press F4. Select the line about os, press a,
-    and choose the fix that removes it.
- 2. Press F4, select the one about totl and press Enter. You are
-    on the mistake.
- 3. Press m i w to select the word, c, type total, Escape.
- 4. Save, and press F4 until the panel closes.
- 5. In total(), put the cursor on price and press g d. You are
-    in menu.py, where it is defined. Ctrl-o takes you back.
+   e  x   ask the AI to explain or fix it (lesson 14)
 
 
 
 =================================================================
-=                            9  RUN IT                          =
+=                          10  TERMINALS                        =
 =================================================================
 
- The code is fixed, so run it. F3 is your own shell, inside the
- project. Every key goes to it, Escape too, and it keeps running
- while hidden.
+ You ran the receipt in the F3 terminal. Every key goes to it,
+ Escape too, and it keeps running while hidden.
 
- 1. Press F3, type python3 orders.py and press Enter. You should
-    see a receipt. With the tea from lesson 6, the total is 16.
- 2. Press F3 again to close it.
+ 1. Press F3, run python3 orders.py, and check that the last
+    line reads  total: 16.00  (13.00 if you skipped tea).
+ 2. Press F3 to hide it.
+ 3. Type :term python3 orders.py and press Enter. This runs one
+    command in a terminal of its own. The output stays until
+    you press Enter.
 
  Inside the terminal:
 
@@ -332,38 +349,35 @@
    Cmd-Shift-t           another terminal
    :term-next            switch to it and back
    :term-close           end it
-   :term python3 orders.py
-       runs one command in a terminal of its own. The output
-       stays until you press Enter.
-
- 3. Try that last one.
 
 
 
 =================================================================
-=                          10  COMMIT IT                        =
+=                          11  COMMIT IT                        =
 =================================================================
 
- The marks beside your lines show what changed. In the code:
+ The marks beside your lines show what changed. Commit it, and
+ check what went in.
+
+ 1. Save your files. Press Cmd-k. A message opens with the
+    changed files listed under it.
+ 2. Check that orders.py is listed, and menu.py if you added
+    tea.
+ 3. Press i, type  Fix the receipt  and press Escape.
+ 4. Type :w and press Enter. (To cancel instead: :bc.)
+ 5. Press Shift-F2 for the log. Find Fix the receipt and check
+    that its details list the files you expected.
+ 6. Press Shift-F2 to close the log.
 
    ]g  [g               next, previous change
    :reset-diff-change   put this change back
-
- Cmd-k, or :git-commit, opens a message with the changed files
- listed under it. Set [x] to [ ] to leave a file out.
-
- 1. Press Cmd-k.
- 2. Press i, type  Fix the receipt  and press Escape.
- 3. Type :w and press Enter, or press Cmd-s. (To cancel instead:
-    :bc or Cmd-w.)
+   Cmd-k, :git-commit   commit; set [x] to [ ] to leave a file out
 
  F2 is lazygit, for staging, branches and stashes. All keys go
  to it, ? lists them, and F2 hides it.
 
- Shift-F2 is the log: branches, the commit graph, details. Tab
- moves between columns, Enter checks out or opens, r reloads.
-
- 4. Press Shift-F2, find your commit, then Shift-F2 again.
+ Shift-F2, the log, shows branches, the commit graph and details.
+ Tab moves between columns, Enter checks out or opens, r reloads.
 
    Cmd-Shift-k   push        :git-pr          pull request (gh)
    Cmd-t         pull        :git-blame-line  who changed this
@@ -371,11 +385,16 @@
 
 
 =================================================================
-=                          11  GET AROUND                       =
+=                          12  GET AROUND                       =
 =================================================================
 
  In a real project you rarely walk the file tree. Jump to a file
  by its name, or to a line by its words.
+
+ 1. Press space /, type mocha, and open one of the results.
+ 2. Press g w and type a label to jump to that word.
+ 3. Open README.md and press space m to read it as it looks.
+    Tab folds a section, q goes back to the text.
 
    space f        open a file by name
    space /        search the text of the whole project
@@ -393,22 +412,19 @@
    r              resize: h j k l, then Escape
    q  o           close this half, close all the others
 
- 1. Press space /, type mocha, and open one of the results.
- 2. Press g w and jump to any word.
-
- Markdown can be read as it looks: space m.
-
- 3. Open README.md and press space m. Tab folds a section, q
-    goes back to the text.
-
 
 
 =================================================================
-=                         12  MAKE IT YOURS                     =
+=                         13  MAKE IT YOURS                     =
 =================================================================
 
  Last, before the AI: hide what you are not reading, repeat what
  you type often, and choose how Parhelion looks.
+
+ 1. In orders.py, press z M to fold everything, then z R.
+ 2. Put the cursor inside "Corner Cafe". Press m r, then " (the
+    old quote), then ' (the new one). Press u to undo.
+ 3. Press space t, press Down a few times, press Escape.
 
  Fold code to see its shape:
 
@@ -423,17 +439,11 @@
    m r " '    change the quotes around the cursor to '
    m d (      remove the ( ) around the cursor
 
- 1. In orders.py, press z M, then z R.
- 2. Put the cursor inside "Corner Cafe". Press m r, then " (the
-    old quote), then ' (the new one). Press u to undo.
-
  Themes and settings:
 
    space t          pick a theme; Enter keeps it
    :config-open     your settings and keys
    :config-reload   use what you changed
-
- 3. Press space t, press Down a few times, press Escape.
 
  Settings live in ~/.config/parhelion/config.toml. Helix themes
  and settings work as they are.
@@ -441,35 +451,65 @@
 
 
 =================================================================
-=                          13  THE AI CHAT                      =
+=                    14  THE AI CHAT (OPTIONAL)                 =
 =================================================================
 
  F5 is a chat with omp, a coding agent that works in your project
- and is connected to the editor. (No omp? See BEFORE YOU START.)
+ and is connected to the editor. Skip this lesson if omp is not
+ installed or you do not want to sign in.
 
-   Enter        send               Shift-Enter   new line
-   Escape       stop what omp is doing
-   F5           hide the chat
-   Cmd-Shift-[  or a click: back to the code, chat left open
+
+ BEFORE YOU SEND ANYTHING
+
+ With a hosted model, your prompts and the code omp reads,
+ unsaved text included, go to that provider. A local model keeps
+ them on your computer. Either way it does not limit what omp's
+ tools can do.
+
+ omp can edit through the editor, where you see each change
+ before it happens. It also has tools that write to disk and run
+ commands. Editor review does not cover what a command changes,
+ so read your changes before you commit.
+
+ Two switches, in Find Action or space ? :
+
+   Toggle Review       on at start. Off: edits made through the
+                       editor apply without asking.
+   Toggle Inline Edit  off at start. On: omp's own edit and
+                       write tools are shown to you first too.
+
+ To make omp ask before it runs things, see
+ https://omp.sh/docs/approvals
+
+
+ ASK IT SOMETHING
 
  1. Press F5. The first time, omp asks you to sign in and choose
     a model. /login and /model do that again later.
  2. Type  What does this project do?  and press Enter.
+ 3. Press Cmd-Shift-[ to go back to the code. In orders.py,
+    select the print line in the loop with x.
+ 4. Press F5 and ask:  What is missing from this line?
 
- With a hosted model, the code omp reads goes to that provider.
- With a model on your computer, it stays there.
+ omp knows your file, cursor, selection and open files, so you
+ can point and say "this". It can also read the problems and your
+ terminal, ask the language server, open a file at a line and
+ arrange the panels.
 
 
- IT SEES WHAT YOU SEE
+ JUDGE A CHANGE
 
- omp knows your file, cursor, selection and open files, unsaved
- edits included. So point, and say "this".
+ When omp edits through the editor, a box shows the change. It
+ takes every key: y or Enter accepts, n or Escape rejects.
 
- 3. Go to orders.py, select the print line in the loop with x,
-    press F5 and ask:  What is missing from this line?
-
- It can also read the problems and your terminal, ask the
- language server, open a file at a line and arrange the panels.
+ 1. Ask:  Using only the editor's edit tool, show the unit price
+    next to each item. Don't change how the total is calculated.
+    (omp may ask for approval first.)
+ 2. Read the change. Press y only if it does that and no more.
+    Otherwise press n and say what was wrong.
+ 3. Run orders.py in the terminal. The prices should show, and
+    the total should be the same as before.
+ 4. If it is right, commit it with Cmd-k.
 
 
  SEND IT WHAT YOU MEAN
@@ -486,34 +526,10 @@
  The Cmd-Shift keys listed beside these do not work yet.
  In Problems (F4), e asks omp to explain and x to fix.
 
-
- REVIEW ITS CHANGES
-
- When omp edits through the editor, you see the change before it
- happens. While the box is up it takes every key: y or Enter
- accepts, n or Escape rejects.
-
- 4. Ask:  Show each item's price on the receipt. Use the
-    editor's edit tool.  (omp may ask for approval first.)
- 5. Press y. The code changes in front of you.
- 6. Go to the code. u takes it back, U does it again. Save.
- 7. Run it in the terminal, and commit it with Cmd-k.
-
-
- HOW FAR TO TRUST IT
-
- omp also has tools of its own that write to disk, and it can
- run commands. Two switches limit this. Find them with Find
- Action or space ? :
-
-   Toggle Review       on at start. Off: edits made through the
-                       editor apply without asking.
-   Toggle Inline Edit  off at start. On: omp's own edit and
-                       write tools are shown to you first too.
-
- Neither covers what a shell command changes. Read the changes
- before you commit. To make omp ask before it runs things, see
- https://omp.sh/docs/approvals
+   Enter        send               Shift-Enter   new line
+   Escape       stop what omp is doing
+   F5           hide the chat
+   Cmd-Shift-[  or a click: back to the code, chat left open
 
 
 
@@ -521,12 +537,14 @@
 =                             THE END                           =
 =================================================================
 
- That is Parhelion. When you are stuck, press Escape, then
+ That is Parhelion. Lost? In the editor, press Escape, then
  space ? or Cmd-Shift-a, and read the bottom line.
 
- Type :qa! and press Enter to quit. For your own project:
+ Type :qa and press Enter to quit. It stops you if something is
+ unsaved; :qa! quits and throws those edits away.
+
+ For your own project:
 
    cd your-project && ph
 
  More at https://mechanical-dance.github.io/parhelion/docs/
-
