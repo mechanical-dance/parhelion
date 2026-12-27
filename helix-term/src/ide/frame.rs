@@ -355,6 +355,22 @@ impl Frame {
         }
     }
 
+    /// The Terminal panel's screen, if there is one.
+    pub fn terminal_screen(&self) -> Option<String> {
+        self.panels
+            .iter()
+            .find(|p| p.id() == "terminal")
+            .and_then(|p| p.screen_text())
+    }
+
+    /// Type a command into the Terminal panel.
+    pub fn terminal_send(&mut self, text: &str) -> bool {
+        let Some(i) = self.panels.iter().position(|p| p.id() == "terminal") else {
+            return false;
+        };
+        self.panels[i].send_text(text)
+    }
+
     /// Put another panel in the place of the one with its id.
     #[cfg(feature = "integration")]
     pub fn replace(&mut self, panel: Box<dyn Panel>) {

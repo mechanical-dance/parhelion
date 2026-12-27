@@ -30,6 +30,10 @@ use crate::{
     ide::{Frame, Side},
 };
 
+use futures_util::FutureExt;
+use helix_lsp::{block_on, lsp, util::range_to_lsp_range};
+use helix_core::syntax::config::LanguageServerFeature;
+
 const MOST_LINES: usize = 2000;
 const MOST_SELECTED: usize = 4000;
 
@@ -159,11 +163,77 @@ fn reply(mut stream: UnixStream, result: Result<String, String>) {
 
 impl Request {
     pub fn answer(self, frame: &mut Frame, cx: &mut Context) {
+        if self.op == "review" {
+            // Review off: the edit goes through without asking.
+            if !crate::ide::toggles::review() {
+                let stream = self.stream;
+                std::thread::spawn(move || reply(stream, Ok("approved".into())));
+                return;
+            }
+            // The review outlives the request: the user answers it with a key.
+            let result = stash_review(
+                self.args.first().map_or("", String::as_str),
+                self.args.get(1).map_or("", String::as_str),
+                self.stream.try_clone().unwrap(),
+            );
+            if let Err(err) = result {
+                std::thread::spawn(move || reply(self.stream, Err(err)));
+            }
+            return;
+        }
         let result = run(&self.op, &self.args, frame, cx);
         let stream = self.stream;
         // A peer that does not read must not hold up the editor.
         std::thread::spawn(move || reply(stream, result));
     }
+}
+
+// ------------------------------------------------------------------ review
+
+/// A review waiting for the user: the path being edited, the diff shown, and the stream to reply on.
+struct Pending {
+    path: String,
+    diff: String,
+    stream: UnixStream,
+}
+
+static PENDING: std::sync::Mutex<Option<Pending>> = std::sync::Mutex::new(None);
+
+/// The review waiting for a key, if any.
+pub fn pending_review() -> Option<(String, String)> {
+    PENDING
+        .lock()
+        .unwrap()
+        .as_ref()
+        .map(|p| (p.path.clone(), p.diff.clone()))
+}
+
+/// Has a review been stashed (and so the frame must draw the overlay)?
+pub fn has_pending_review() -> bool {
+    PENDING.lock().unwrap().is_some()
+}
+
+/// Answer the pending review: accept or reject. Replies on the socket.
+pub fn answer_review(accept: bool) {
+    let pending = PENDING.lock().unwrap().take();
+    if let Some(p) = pending {
+        let result = if accept { "approved" } else { "rejected" };
+        reply(p.stream, Ok(result.into()));
+    }
+}
+
+/// Stash a review and return it, so the caller can skip replying.
+fn stash_review(path: &str, diff: &str, stream: UnixStream) -> Result<String, String> {
+    let mut guard = PENDING.lock().unwrap();
+    if guard.is_some() {
+        return Err("a review is already waiting".into());
+    }
+    *guard = Some(Pending {
+        path: path.to_string(),
+        diff: diff.to_string(),
+        stream,
+    });
+    Ok("review pending".into())
 }
 
 fn run(op: &str, args: &[String], frame: &mut Frame, cx: &mut Context) -> Result<String, String> {
@@ -181,6 +251,14 @@ fn run(op: &str, args: &[String], frame: &mut Frame, cx: &mut Context) -> Result
         "panel" => panel(frame, arg(0), arg(1), arg(2)),
         "diagnostics" => diagnostics(cx.editor, arg(0)),
         "reload" => reload(cx.editor, arg(0)),
+        "toggles" => Ok(format!(
+            "inline_edit={} review={}",
+            if crate::ide::toggles::inline_edit() { "on" } else { "off" },
+            if crate::ide::toggles::review() { "on" } else { "off" }
+        )),
+        "terminal" => terminal(frame, arg(0), arg(1)),
+        "debug" => debug(cx, arg(0)),
+        "lsp" => lsp_op(cx, arg(0), arg(1)),
         _ => Err(format!("unknown op: {op}")),
     }
 }
@@ -440,7 +518,7 @@ fn panel(frame: &mut Frame, side: &str, action: &str, size: &str) -> Result<Stri
 }
 
 fn diagnostics(editor: &Editor, path: &str) -> Result<String, String> {
-    let docs: Vec<DocumentId> = if path.is_empty() {
+    let docs: Vec<DocumentId> = if path.is_empty() || path == "project" {
         editor.documents().map(|d| d.id()).collect()
     } else {
         vec![find(editor, path)?]
@@ -457,13 +535,29 @@ fn diagnostics(editor: &Editor, path: &str) -> Result<String, String> {
                 Some(Severity::Info) => "info",
                 _ => "hint",
             };
-            out += &format!(
-                "{}:{}:{} {severity}: {}\n",
+            let code = d
+                .code
+                .as_ref()
+                .map(|c| match c {
+                    helix_core::diagnostic::NumberOrString::Number(n) => n.to_string(),
+                    helix_core::diagnostic::NumberOrString::String(s) => s.clone(),
+                })
+                .unwrap_or_default();
+            let source = d.source.clone().unwrap_or_default();
+            let mut line = format!(
+                "{}:{}:{} {severity}",
                 name(editor, id),
                 d.line + 1,
                 column + 1,
-                d.message
             );
+            if !code.is_empty() {
+                line += &format!(" [{code}]");
+            }
+            if !source.is_empty() {
+                line += &format!(" ({source})");
+            }
+            line += &format!(": {}\n", d.message);
+            out += &line;
         }
     }
     Ok(if out.is_empty() {
@@ -505,6 +599,209 @@ fn reload(editor: &mut Editor, path: &str) -> Result<String, String> {
             .file_changed(path);
     }
     Ok(format!("reloaded {file}"))
+}
+
+// ------------------------------------------------------------------ terminal
+
+fn terminal(frame: &mut Frame, action: &str, command: &str) -> Result<String, String> {
+    match action {
+        "read" => frame
+            .terminal_screen()
+            .ok_or_else(|| "no terminal is open".to_string()),
+        "run" => {
+            if command.is_empty() {
+                return Err("run needs a command".into());
+            }
+            if !frame.terminal_send(&format!("{command}\n")) {
+                return Err("no terminal is open".into());
+            }
+            Ok(format!("ran: {command}"))
+        }
+        _ => Err("action must be read or run".into()),
+    }
+}
+
+// ------------------------------------------------------------------ debug
+
+fn debug(cx: &mut Context, action: &str) -> Result<String, String> {
+    let Some(debugger) = cx.editor.debug_adapters.get_active_client_mut() else {
+        return Ok("no debugger is running".into());
+    };
+    match action {
+        "status" => {
+            let mut out = String::new();
+            match debugger.thread_id {
+                Some(id) => out += &format!("thread {id}\n"),
+                None => out += "no thread\n",
+            }
+            if let Some(frame) = debugger.current_stack_frame() {
+                let source = frame
+                    .source
+                    .as_ref()
+                    .and_then(|s| s.path.clone().or_else(|| s.name.clone().map(Into::into)))
+                    .map(|p| p.display().to_string())
+                    .unwrap_or_else(|| "?".into());
+                out += &format!("frame: {}:{} ({})\n", source, frame.line, frame.name);
+            }
+            out += &format!("stack frames: {}\n", debugger.stack_frames.values().map(Vec::len).sum::<usize>());
+            Ok(out)
+        }
+        "continue" | "step_in" | "step_out" | "next" | "pause" => {
+            let Some(thread_id) = debugger.thread_id else {
+                return Err("the debugger is not stopped; switch the thread".into());
+            };
+            let request = match action {
+                "continue" => debugger.continue_thread(thread_id).boxed(),
+                "step_in" => debugger.step_in(thread_id).boxed(),
+                "step_out" => debugger.step_out(thread_id).boxed(),
+                "next" => debugger.next(thread_id).boxed(),
+                _ => debugger.pause(thread_id).boxed(),
+            };
+            let _ = block_on(request);
+            Ok(format!("{action} sent"))
+        }
+        "terminate" => {
+            let request = debugger.terminate(None);
+            let _ = block_on(request);
+            Ok("terminated".into())
+        }
+        "breakpoints" => {
+            // The client does not expose a breakpoint list; report the threads instead.
+            let mut out = String::new();
+            for (id, states) in &debugger.thread_states {
+                out += &format!("thread {id}: {states:?}\n");
+            }
+            Ok(if out.is_empty() { "no threads".into() } else { out })
+        }
+        _ => Err("action must be status, continue, pause, step_in, step_out, next, terminate or breakpoints".into()),
+    }
+}
+
+// ------------------------------------------------------------------ lsp
+
+fn lsp_op(cx: &mut Context, action: &str, query: &str) -> Result<String, String> {
+    let (view, doc) = current_ref!(cx.editor);
+    let _id = doc.id();
+    let text = doc.text().slice(..);
+    let range = doc.selection(view.id).primary();
+    let head = range.cursor(text);
+    let line = text.char_to_line(head);
+    let _column = head - text.line_to_char(line);
+    let servers: Vec<_> = doc
+        .language_servers_with_feature(LanguageServerFeature::GotoDefinition)
+        .collect();
+    match action {
+        "definition" | "references" | "symbols" | "rename" | "code_actions" => {}
+        _ => return Err("action must be definition, references, symbols, rename or code_actions".into()),
+    }
+    let server = servers.first().cloned().ok_or("no language server for this file")?;
+    let offset_encoding = server.offset_encoding();
+    let pos = doc.position(view.id, offset_encoding);
+    match action {
+        "definition" => {
+            let future = server.goto_definition(doc.identifier(), pos, None).ok_or("server does not support definition")?;
+            let response = block_on(future).map_err(|e| e.to_string())?.unwrap_or(lsp::GotoDefinitionResponse::Array(vec![]));
+            let mut out = String::new();
+            for loc in lsp_locations(response) {
+                out += &format!("{loc}\n");
+            }
+            Ok(if out.is_empty() { "no definition".into() } else { out })
+        }
+        "references" => {
+            let future = server.goto_reference(doc.identifier(), pos, false, None).ok_or("server does not support references")?;
+            let response = block_on(future).map_err(|e| e.to_string())?.unwrap_or_default();
+            let mut out = String::new();
+            for loc in response {
+                out += &format!("{}\n", loc.uri);
+            }
+            Ok(if out.is_empty() { "no references".into() } else { out })
+        }
+        "symbols" => {
+            let future = server.document_symbols(doc.identifier()).ok_or("server does not support symbols")?;
+            let response = block_on(future).map_err(|e| e.to_string())?.unwrap_or(lsp::DocumentSymbolResponse::Nested(vec![]));
+            let mut out = String::new();
+            for sym in lsp_symbols(response) {
+                if query.is_empty() || sym.contains(query) {
+                    out += &format!("{sym}\n");
+                }
+            }
+            Ok(if out.is_empty() { "no symbols".into() } else { out })
+        }
+        "rename" => {
+            if query.is_empty() {
+                return Err("rename needs a new name".into());
+            }
+            let future = server.rename_symbol(doc.identifier(), pos, query.to_string()).ok_or("server does not support rename")?;
+            let edits = block_on(future).map_err(|e| e.to_string())?.unwrap_or_default();
+            if edits.changes.as_ref().is_none_or(|c| c.is_empty()) && edits.document_changes.as_ref().is_none_or(|c| matches!(c, lsp::DocumentChanges::Edits(e) if e.is_empty())) {
+                return Ok("no changes".into());
+            }
+            let _ = cx.editor.apply_workspace_edit(offset_encoding, &edits);
+            Ok(format!("renamed to {query}"))
+        }
+        "code_actions" => {
+            let lsp_range = range_to_lsp_range(doc.text(), range, offset_encoding);
+            let context = lsp::CodeActionContext {
+                diagnostics: vec![],
+                only: None,
+                trigger_kind: Some(lsp::CodeActionTriggerKind::INVOKED),
+            };
+            let future = server.code_actions(doc.identifier(), lsp_range, context).ok_or("server does not support code actions")?;
+            let actions = block_on(future).map_err(|e| e.to_string())?.unwrap_or_default();
+            let mut out = String::new();
+            for action in actions {
+                let title = match action {
+                    lsp::CodeActionOrCommand::CodeAction(a) => a.title,
+                    lsp::CodeActionOrCommand::Command(c) => c.title,
+                };
+                out += &format!("{title}\n");
+            }
+            Ok(if out.is_empty() { "no code actions".into() } else { out })
+        }
+        _ => unreachable!(),
+    }
+}
+
+fn lsp_locations(response: lsp::GotoDefinitionResponse) -> Vec<String> {
+    let mut out = Vec::new();
+    match response {
+        lsp::GotoDefinitionResponse::Scalar(loc) => out.push(loc.uri.to_string()),
+        lsp::GotoDefinitionResponse::Array(locs) => {
+            out.extend(locs.into_iter().map(|l| l.uri.to_string()))
+        }
+        lsp::GotoDefinitionResponse::Link(links) => {
+            out.extend(links.into_iter().map(|l| l.target_uri.to_string()))
+        }
+    }
+    out
+}
+
+fn lsp_symbols(response: lsp::DocumentSymbolResponse) -> Vec<String> {
+    let mut out = Vec::new();
+    for sym in lsp_symbols_inner(response) {
+        out.push(sym);
+    }
+    out
+}
+
+fn lsp_symbols_inner(response: lsp::DocumentSymbolResponse) -> Vec<String> {
+    let mut out = Vec::new();
+    match response {
+        lsp::DocumentSymbolResponse::Nested(symbols) => {
+            for sym in symbols {
+                out.push(sym.name);
+                for child in sym.children.unwrap_or_default() {
+                    out.push(format!("  {}", child.name));
+                }
+            }
+        }
+        lsp::DocumentSymbolResponse::Flat(symbols) => {
+            for sym in symbols {
+                out.push(sym.name);
+            }
+        }
+    }
+    out
 }
 
 #[cfg(test)]

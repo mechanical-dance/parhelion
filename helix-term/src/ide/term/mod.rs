@@ -4,7 +4,7 @@
 //! and the panel closes with the last one. A command that left something to read stays until it
 //! is dismissed.
 
-mod agent;
+pub(crate) mod agent;
 mod input;
 mod names;
 mod screen;
@@ -98,6 +98,10 @@ pub struct Terminal {
     theme: Option<(String, PathBuf)>,
     /// What the chat's tools talk to.
     socket: Option<agent::Socket>,
+    /// Text typed before the program was there; sent once it is.
+    pending: Vec<u8>,
+    /// What omp is doing, read from the status file.
+    status: Option<String>,
     /// A mouse button went down on the program and is still down.
     held: bool,
     /// The line between two programs that the mouse has hold of.
@@ -118,6 +122,8 @@ impl Terminal {
             stand_in: cfg!(feature = "integration").then(|| vec!["/bin/cat".into()]),
             theme: None,
             socket: None,
+            pending: Vec::new(),
+            status: None,
             held: false,
             dragged: None,
         }
@@ -429,6 +435,26 @@ impl Terminal {
         }
     }
 
+    /// Type text into the program, or keep it until it is there.
+    pub fn send_text(&mut self, text: &str) {
+        if self.session().is_some() {
+            self.type_in(text.as_bytes().to_vec());
+        } else {
+            self.pending.extend_from_slice(text.as_bytes());
+        }
+    }
+
+    /// Send what was typed before the program was there.
+    fn flush_pending(&mut self) {
+        if self.pending.is_empty() {
+            return;
+        }
+        if self.session().is_some() {
+            let bytes = std::mem::take(&mut self.pending);
+            self.type_in(bytes);
+        }
+    }
+
     fn scroll(&self, lines: i32) {
         if let Some(session) = self.session() {
             session.with_screen(|s| s.scroll(lines));
@@ -697,6 +723,7 @@ impl Panel for Terminal {
                 session.resize(inner.height, inner.width);
             }
         }
+        self.flush_pending();
         self.retheme(&p.look);
         self.tell_focus(focused);
         for (at, inner) in places {
@@ -845,6 +872,30 @@ impl Panel for Terminal {
         }
     }
 
+    fn update(&mut self, _editor: &Editor) {
+        if self.kind == Kind::Chat {
+            self.status = super::chat::omp_status();
+        }
+    }
+
+    fn note(&self) -> Option<String> {
+        if self.kind == Kind::Chat {
+            self.status.clone()
+        } else {
+            None
+        }
+    }
+
+    fn send_text(&mut self, text: &str) -> bool {
+        self.send_text(text);
+        true
+    }
+
+    fn screen_text(&self) -> Option<String> {
+        let session = self.session()?;
+        session.with_screen(|screen| screen.text()).into()
+    }
+
     fn hints(&self) -> &'static str {
         match self.kind {
             Kind::Git => "every key goes to lazygit  ⌘⇧[ ] move on",
@@ -915,6 +966,7 @@ fn chat(cache: &Path, socket: Option<&Path>) -> CommandBuilder {
         Some(socket) if written.is_ok() => {
             command.env("PH_SOCKET", socket);
             command.env("PH_OMP_TOOLS", &tools);
+            command.env("PH_CACHE_DIR", cache);
             command.args(["-lc", "exec omp -e \"$PH_OMP_TOOLS\""]);
         }
         _ => command.args(["-lc", "exec omp"]),

@@ -80,6 +80,16 @@ pub trait Panel {
         None
     }
 
+    /// Type text into the panel's program, if it has one. False when it doesn't.
+    fn send_text(&mut self, _text: &str) -> bool {
+        false
+    }
+
+    /// What the panel's program shows now, if it has one.
+    fn screen_text(&self) -> Option<String> {
+        None
+    }
+
     /// Before every frame, shown or not: what the title row says may depend on the editor.
     fn update(&mut self, _editor: &Editor) {}
 

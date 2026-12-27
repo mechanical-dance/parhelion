@@ -102,6 +102,19 @@ impl EditorView {
     }
 
     fn frame_key(&mut self, key: KeyEvent, cx: &mut Context) -> Option<EventResult> {
+        // A review waiting for a key takes every key.
+        if super::term::agent::has_pending_review() {
+            match key.code {
+                KeyCode::Char('y') | KeyCode::Char('Y') | KeyCode::Enter => {
+                    super::term::agent::answer_review(true);
+                }
+                KeyCode::Char('n') | KeyCode::Char('N') | KeyCode::Esc => {
+                    super::term::agent::answer_review(false);
+                }
+                _ => {}
+            }
+            return DONE;
+        }
         let mode = cx.editor.mode();
         let next = self.next_keys(mode);
         if next.is_some() || self.on_next_key.is_some() {

@@ -293,7 +293,6 @@ impl Screen {
     }
 
     /// The view as text, one line a row.
-    #[cfg(test)]
     pub fn text(&self) -> String {
         let mut out = String::new();
         for row in 0..self.size().0 as usize {

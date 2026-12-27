@@ -6,6 +6,7 @@ use helix_view::Editor;
 
 pub use super::{
     actions::find_action,
+    chat::{chat_attach, chat_edit, chat_send, chat_send_diff, toggle_inline_edit, toggle_review},
     edit::*,
     fold::{expand_all, expand_block, fold_all, fold_block, toggle_fold},
     markdown::markdown_view,

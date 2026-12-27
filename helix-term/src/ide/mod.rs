@@ -6,6 +6,7 @@
 //! files are marked `// ph:`.
 
 mod actions;
+mod chat;
 mod blocks;
 pub mod commands;
 pub mod config;
@@ -29,6 +30,7 @@ pub mod paint;
 pub mod panel;
 mod problems;
 mod scan;
+mod toggles;
 #[cfg(feature = "integration")]
 pub use scan::set_project;
 pub mod state;

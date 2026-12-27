@@ -492,6 +492,47 @@ impl Problems {
         Reply::Editor
     }
 
+    /// The selected problem as one line: file:line:col severity message.
+    fn problem_text(&mut self, editor: &Editor) -> Option<String> {
+        let list = self.list(editor);
+        let rows = rows(&list.files, &self.folded);
+        let at = self.find(&rows);
+        let Some(Row::Problem(file, p)) = rows.get(at) else {
+            return None;
+        };
+        let severity = TYPES[p.rank].2;
+        Some(format!(
+            "{}:{}:{} {} {}",
+            file.name,
+            p.line + 1,
+            p.column + 1,
+            severity,
+            p.message
+        ))
+    }
+
+    /// Send the selected problem to the chat, optionally asking for a fix.
+    fn send_to_chat(&mut self, cx: &mut Context, fix: bool) -> Reply {
+        let Some(text) = self.problem_text(cx.editor) else {
+            return Reply::Done;
+        };
+        let text = if fix {
+            format!("{text}\nplease fix this")
+        } else {
+            format!("{text}\nplease explain this")
+        };
+        cx.jobs.callback(async move {
+            Ok(crate::job::Callback::EditorCompositor(Box::new(
+                move |_editor: &mut Editor, compositor: &mut crate::compositor::Compositor| {
+                    if let Some(view) = compositor.find::<crate::ui::EditorView>() {
+                        super::chat::send_to_chat(&mut view.frame, &text);
+                    }
+                },
+            )))
+        });
+        Reply::Done
+    }
+
     /// Show a file, opening it if need be, with the cursor on `place`.
     fn go(&mut self, editor: &mut Editor, file: &File, place: Option<Place>) -> bool {
         let doc = match (file.doc, &file.path) {
@@ -693,9 +734,9 @@ impl Panel for Problems {
     }
     fn hints(&self) -> &'static str {
         match self.scan {
-            None => "enter go there  a fix  f fix file  i ignore  p whole project  O actions  esc back",
+            None => "enter go there  a fix  f fix file  e explain  x fix in chat  i ignore  p whole project  O actions  esc back",
             Some(_) => {
-                "enter go there  a fix  f fix file  i ignore  p open files  r rescan  O actions  esc back"
+                "enter go there  a fix  f fix file  e explain  x fix in chat  i ignore  p open files  r rescan  O actions  esc back"
             }
         }
     }
@@ -782,6 +823,8 @@ impl Panel for Problems {
             key!(Enter) => return self.run(Do::Jump, cx),
             key!('a') => return self.run(Do::Fix, cx),
             key!('f') => return self.run(Do::FixFile, cx),
+            key!('e') => return self.send_to_chat(cx, false),
+            key!('x') => return self.send_to_chat(cx, true),
             key!('i') => return self.run(Do::Ignore, cx),
             KeyEvent {
                 code: KeyCode::Tab,

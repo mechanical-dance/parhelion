@@ -59,6 +59,41 @@ impl Frame {
             None => self.hint(cx.editor),
         };
         p.hint(&hint);
+        if let Some((path, diff)) = super::term::agent::pending_review() {
+            self.draw_review(&mut p, &path, &diff);
+        }
+    }
+
+    /// The review overlay: what omp wants to change, and the keys to accept or reject it.
+    fn draw_review(&self, p: &mut Paint, path: &str, diff: &str) {
+        let look = p.look;
+        let screen = self.screen();
+        let width = (screen.width.saturating_sub(4)).min(72);
+        let height = 12u16.min(screen.height.saturating_sub(2));
+        let x = screen.x + 2;
+        let y = screen.y + screen.height.saturating_sub(height) - 1;
+        let box_ = Rect::new(x, y, width, height);
+        p.fill(box_, mix(look.base, look.soft, 0.06));
+        p.outline(box_, look.accent);
+        let mut row = y + 1;
+        let title = if path.is_empty() { "omp wants to edit".to_string() } else { format!("omp wants to edit {path}") };
+        p.put(x + 2, row, box_.right() - 1, &title, text(look.accent, true));
+        row += 1;
+        let mut shown = 0usize;
+        for line in diff.lines() {
+            if row >= box_.bottom() - 2 || shown >= 6 {
+                break;
+            }
+            let ink = if line.starts_with('-') { look.error } else if line.starts_with('+') { look.added } else { look.soft };
+            p.put(x + 2, row, box_.right() - 1, line, text(ink, false));
+            row += 1;
+            shown += 1;
+        }
+        if diff.lines().count() > shown {
+            p.put(x + 2, row, box_.right() - 1, "…", text(look.dim, false));
+            row += 1;
+        }
+        p.put(x + 2, box_.bottom() - 2, box_.right() - 1, "y accept   n reject", text(look.dim, false));
     }
 
     fn title_row(&self, p: &mut Paint, row: Rect, lit: f32) {

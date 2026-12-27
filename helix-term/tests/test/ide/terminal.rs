@@ -797,3 +797,46 @@ async fn splits_resize_like_panels() -> anyhow::Result<()> {
     assert_eq!(line(&mut ph), 10);
     Ok(())
 }
+
+/// A review waiting for a key takes every key, and y answers it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_review_waits_for_a_key_and_y_answers_it() -> anyhow::Result<()> {
+    use serde_json::json;
+
+    let file = temp_file_with_contents("alpha\n")?;
+    let told = tempfile::NamedTempFile::new()?;
+    let script = format!("echo \"$PH_SOCKET\" > '{}'; exec cat", told.path().display());
+    let app = AppBuilder::new().with_file(file.path(), None);
+    let mut ph = with_app(app, Which::Chat, &script).await;
+    ph.keys("<F5>").await;
+    let socket = told.path().to_owned();
+    wait_until(&mut ph, "the socket", |_| {
+        std::fs::read_to_string(&socket).unwrap().ends_with('\n')
+    })
+    .await;
+    let socket = std::fs::read_to_string(&socket)?.trim().to_string();
+
+    let stream = UnixStream::connect(&socket)?;
+    let mut writer = stream.try_clone()?;
+    writeln!(writer, "{}", json!({"op": "review", "args": ["main.rs", "- alpha\n+ BETA", "0"]}))?;
+    drop(writer);
+
+    wait_until(&mut ph, "the overlay", |ph| ph.shows("omp wants to edit main.rs")).await;
+    // A key that is not y or n is swallowed.
+    ph.keys("x").await;
+    assert!(ph.shows("omp wants to edit main.rs"), "still waiting");
+    ph.keys("y").await;
+    wait_until(&mut ph, "the answer", |ph| !ph.shows("omp wants to edit main.rs")).await;
+
+    let mut reader = BufReader::new(stream);
+    let mut line = String::new();
+    let until = Instant::now() + Duration::from_secs(10);
+    while !line.ends_with('\n') {
+        assert!(Instant::now() < until, "no answer to the review");
+        let _ = reader.read_line(&mut line);
+    }
+    let reply: serde_json::Value = serde_json::from_str(&line)?;
+    assert_eq!(reply["result"], "approved", "{reply}");
+    Ok(())
+}
+

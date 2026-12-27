@@ -8,7 +8,7 @@
 mod explain;
 pub mod message;
 mod notice;
-mod run;
+pub(crate) mod run;
 
 use std::{
     fs,
