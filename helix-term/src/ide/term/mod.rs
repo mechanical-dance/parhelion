@@ -104,6 +104,8 @@ pub struct Terminal {
     pending: Vec<u8>,
     /// What omp is doing, read from the status file.
     status: Option<String>,
+    /// The raw state word of the last frame, for detecting working -> idle.
+    last_state: Option<String>,
     /// A mouse button went down on the program and is still down.
     held: bool,
     /// The line between two programs that the mouse has hold of.
@@ -127,6 +129,7 @@ impl Terminal {
             toolless: false,
             pending: Vec::new(),
             status: None,
+            last_state: None,
             held: false,
             dragged: None,
         }
@@ -894,7 +897,17 @@ impl Panel for Terminal {
 
     fn update(&mut self, _editor: &Editor) {
         if self.kind == Kind::Chat {
-            self.status = super::chat::omp_status();
+            let state = super::chat::omp_state();
+            if self.last_state.as_deref() != state.as_deref() {
+                super::chat::set_title(state.as_deref());
+                if let Some(prev) = self.last_state.as_deref() {
+                    if prev == "working" && state.as_deref() != Some("working") {
+                        super::chat::notify_finished();
+                    }
+                }
+            }
+            self.last_state = state.clone();
+            self.status = state.map(|s| format!("omp: {s}"));
         }
     }
 

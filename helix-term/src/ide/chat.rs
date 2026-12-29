@@ -83,8 +83,8 @@ pub fn git_diff_text(editor: &Editor, max: usize) -> Option<String> {
     (!text.trim().is_empty()).then_some(text)
 }
 
-/// What omp is doing, if the status file is there and fresh.
-pub fn omp_status() -> Option<String> {
+/// What omp is doing, if the status file is there and fresh: the raw state word.
+pub fn omp_state() -> Option<String> {
     let file = helix_loader::cache_dir().join(STATUS_FILE);
     let meta = std::fs::metadata(&file).ok()?;
     let age = meta.modified().ok()?.elapsed().ok()?;
@@ -93,7 +93,40 @@ pub fn omp_status() -> Option<String> {
     }
     let state = std::fs::read_to_string(&file).ok()?;
     let state = state.trim();
-    (!state.is_empty()).then(|| format!("omp: {state}"))
+    (!state.is_empty()).then(|| state.to_string())
+}
+
+/// Pass the agent's state through to the outer terminal's title bar.
+pub fn set_title(state: Option<&str>) {
+    use std::io::Write;
+    let title = match state {
+        Some("working") => "omp: working",
+        Some("idle") => "omp: idle",
+        Some(other) => other,
+        None => "",
+    };
+    let _ = std::io::stdout().write_all(format!("\x1b]2;{title}\x07").as_bytes());
+    let _ = std::io::stdout().flush();
+}
+
+/// Tell the terminal that the agent is done: an OSC 9 notification, which iTerm2, kitty,
+/// WezTerm, Ghostty, foot and friends honour, plus the platform's own notifier as a fallback.
+pub fn notify_finished() {
+    use std::io::Write;
+    let _ = std::io::stdout().write_all(b"\x1b]9;Parhelion: omp finished\x07");
+    let _ = std::io::stdout().flush();
+    #[cfg(target_os = "macos")]
+    let _ = std::process::Command::new("osascript")
+        .args(["-e", "display notification \"omp finished\" with title \"Parhelion\""])
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn();
+    #[cfg(target_os = "linux")]
+    let _ = std::process::Command::new("notify-send")
+        .args(["Parhelion", "omp finished"])
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn();
 }
 
 // ---------------------------------------------------------------- commands
