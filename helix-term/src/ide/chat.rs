@@ -96,7 +96,9 @@ pub fn omp_state() -> Option<String> {
     (!state.is_empty()).then(|| state.to_string())
 }
 
-/// Pass the agent's state through to the outer terminal's title bar.
+/// Pass the agent's state through to the outer terminal: the title bar, and the
+/// indeterminate-progress OSC 9;4 that zellij (and kitty/WezTerm/iTerm2-style
+/// terminals) use to show a busy icon in the tab.
 pub fn set_title(state: Option<&str>) {
     use std::io::Write;
     let title = match state {
@@ -106,6 +108,11 @@ pub fn set_title(state: Option<&str>) {
         None => "",
     };
     let _ = std::io::stdout().write_all(format!("\x1b]2;{title}\x07").as_bytes());
+    let seq = match state {
+        Some("working") => "\x1b]9;4;3\x07",
+        _ => "\x1b]9;4;0\x07",
+    };
+    let _ = std::io::stdout().write_all(seq.as_bytes());
     let _ = std::io::stdout().flush();
 }
 
@@ -115,6 +122,11 @@ pub fn notify_finished() {
     use std::io::Write;
     let _ = std::io::stdout().write_all(b"\x1b]9;Parhelion: omp finished\x07");
     let _ = std::io::stdout().flush();
+    // Inside zellij the OSC 9 above is forwarded to the host terminal by zellij;
+    // firing the platform notifier too would double-notify.
+    if std::env::var_os("ZELLIJ").is_some() {
+        return;
+    }
     #[cfg(target_os = "macos")]
     let _ = std::process::Command::new("osascript")
         .args(["-e", "display notification \"omp finished\" with title \"Parhelion\""])
