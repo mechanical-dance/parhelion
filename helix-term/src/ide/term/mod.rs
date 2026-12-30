@@ -1008,6 +1008,19 @@ fn write_tools(cache: &Path) -> Result<(), String> {
         .map_err(|err| cannot("write", &tools, &err))
 }
 
+/// What `PH_OMP_ARGS` held when ph started: more for the chat's omp, such as which session to open.
+static OMP_ARGS: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+
+/// Keep `PH_OMP_ARGS` for the chat, and take it out of the environment so no ph started from
+/// this one opens the same session. True when there was one, which asks for the chat to be open.
+pub fn take_omp_args() -> bool {
+    let Ok(args) = std::env::var("PH_OMP_ARGS") else {
+        return false;
+    };
+    std::env::remove_var("PH_OMP_ARGS");
+    !args.trim().is_empty() && OMP_ARGS.set(args).is_ok()
+}
+
 /// omp, through a login shell so it finds what the user's PATH finds, with the editor tools if
 /// there is a socket for them.
 fn chat(cache: &Path, socket: Option<&Path>) -> CommandBuilder {
@@ -1018,10 +1031,13 @@ fn chat(cache: &Path, socket: Option<&Path>) -> CommandBuilder {
             command.env("PH_SOCKET", socket);
             command.env("PH_OMP_TOOLS", &tools);
             command.env("PH_CACHE_DIR", cache);
-            command.args(["-lc", "exec omp -e \"$PH_OMP_TOOLS\""]);
+            command.args(["-lc", "exec omp -e \"$PH_OMP_TOOLS\" \"$@\""]);
         }
-        None => command.args(["-lc", "exec omp"]),
+        None => command.args(["-lc", "exec omp \"$@\""]),
     }
+    // What follows the script is its `$0` and then its `$@`.
+    command.arg("omp");
+    command.args(OMP_ARGS.get().map_or("", String::as_str).split_whitespace());
     command
 }
 

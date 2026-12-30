@@ -258,12 +258,16 @@ impl Application {
 
         // ph:
         if let Some(view) = compositor.find::<ui::EditorView>() {
+            let mut tree = false;
             if whole_project {
                 view.frame.reopen_files(&mut editor);
-                // The tree stands in for the folder's file picker.
-                if view.frame.start_project() && !bare {
-                    compositor.pop();
-                }
+                tree = view.frame.start_project();
+            }
+            let chat = crate::ide::term::take_omp_args() && view.frame.show_chat();
+            // The tree stands in for the folder's file picker, and a chat asked for is not to
+            // sit behind it.
+            if whole_project && (tree || chat) && !bare {
+                compositor.pop();
             }
         }
 

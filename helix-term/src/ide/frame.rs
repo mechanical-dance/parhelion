@@ -276,6 +276,11 @@ impl Frame {
         self.shown(side).is_some()
     }
 
+    /// Open the chat and give it focus. False when the screen is too small to show it.
+    pub fn show_chat(&mut self) -> bool {
+        self.find("chat").is_some_and(|i| self.show(i))
+    }
+
     /// A new terminal, shown and focused. False when the screen is too small to show it.
     pub fn open_terminal(&mut self, what: Open) -> bool {
         let Some(i) = self.find("terminal") else {
